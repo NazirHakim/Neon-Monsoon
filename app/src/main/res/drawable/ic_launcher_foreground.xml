@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Glowing road perspective lines -->
+    <path
+        android:fillColor="#00F0FF"
+        android:fillAlpha="0.35"
+        android:pathData="M34,84 L50,58 L52,58 L41,84 Z M67,84 L56,58 L58,58 L74,84 Z" />
+    <!-- Sleek wide sports car silhouette (front view) -->
+    <path
+        android:fillColor="#162A4E"
+        android:pathData="M24,62 L28,51 L38,44 L70,44 L80,51 L84,62 L84,70 L24,70 Z" />
+    <!-- Windshield dark glass -->
+    <path
+        android:fillColor="#0A1426"
+        android:pathData="M34,51 L41,46 L67,46 L74,51 Z" />
+    <!-- Split glowing cyan DRL blades -->
+    <path
+        android:fillColor="#00F0FF"
+        android:pathData="M27,55 L42,57 L42,59.5 L27,57.5 Z M81,55 L66,57 L66,59.5 L81,57.5 Z" />
+    <!-- Glowing crimson-magenta underglow & splitter bar -->
+    <path
+        android:fillColor="#FF2A85"
+        android:pathData="M26,68.5 L82,68.5 L82,71.5 L26,71.5 Z" />
+    <!-- Rain streaks -->
+    <path
+        android:fillColor="#7CEEFF"
+        android:fillAlpha="0.65"
+        android:pathData="M30,28 L32,28 L29,39 L27,39 Z M52,24 L54,24 L51,36 L49,36 Z M76,28 L78,28 L75,40 L73,40 Z" />
+</vector>

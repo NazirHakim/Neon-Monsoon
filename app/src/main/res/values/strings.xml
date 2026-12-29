@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">Neon Monsoon</string>
+    <string name="action_camera">Camera</string>
+    <string name="action_reset">Reset</string>
+    <string name="action_keys">Keys</string>
+    <string name="action_mute">Mute</string>
+    <string name="action_unmute">Unmute</string>
+    <string name="label_drift">DRIFT</string>
+    <string name="label_nitro">NITRO</string>
+    <string name="label_kmh">KM/H</string>
+    <string name="label_best">BEST</string>
+    <string name="label_score">SCORE</string>
+    <string name="label_drive">DRIVE</string>
+    <string name="keys_dialog_title">Controls &amp; Keys</string>
+</resources>

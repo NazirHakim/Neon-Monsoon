@@ -1,0 +1,6 @@
+{
+  "name": "Neon Monsoon",
+  "description": "Open-world 3D rainy neon city street racing and drifting game built procedurally with code.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
