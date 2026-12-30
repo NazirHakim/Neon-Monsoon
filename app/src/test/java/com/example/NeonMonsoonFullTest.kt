@@ -26,7 +26,7 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [35])
 class NeonMonsoonFullTest {
 
     private fun rms(samples: ShortArray): Double {
