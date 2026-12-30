@@ -182,6 +182,29 @@ fun GameHud(
         val dialSize = if (compact) 96.dp else 116.dp
         val nitroWidth = if (compact) 104.dp else 124.dp
 
+        if (hud.raceLaps > 0) {
+            Surface(
+                color = GlassPanel.copy(alpha = 0.88f),
+                shape = RoundedCornerShape(999.dp),
+                border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.72f)),
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 62.dp).testTag("race_status_pill"),
+            ) {
+                Text(
+                    text = if (hud.raceStatus == "FINISHED") {
+                        "FINISH  •  P${hud.racePosition}  •  ${hud.raceElapsedSeconds.toInt()}s"
+                    } else {
+                        "${hud.raceRegion.uppercase()}  •  LAP ${hud.raceLap}/${hud.raceLaps}  •  P${hud.racePosition}  •  ${hud.raceElapsedSeconds.toInt()}s"
+                    },
+                    color = NeonIce,
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (compact) 9.sp else 10.sp,
+                    letterSpacing = 0.45.sp,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                )
+            }
+        }
+
         // UNIFIED TOP BAR: prevents minimap, drift score & quick toolbar from ever overlapping
         Row(
             modifier = Modifier

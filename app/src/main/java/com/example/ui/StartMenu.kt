@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.game.CarSpec
+import com.example.game.RaceMode
 import com.example.game.WeatherMode
 import com.example.ui.theme.GlassBorder
 import com.example.ui.theme.GlassPanel
@@ -66,10 +67,13 @@ fun StartMenuOverlay(
     weatherMode: WeatherMode,
     bestDriftScore: Int,
     isMuted: Boolean,
+    selectedRaceMode: RaceMode,
+    onCycleRaceMode: () -> Unit,
     onSelectCar: (CarSpec) -> Unit,
     onSelectWeather: (WeatherMode) -> Unit,
     onToggleMute: () -> Unit,
     onStartDrive: () -> Unit,
+    onStartRace: () -> Unit,
     onStartTour: () -> Unit,
 ) {
     BoxWithConstraints(
@@ -296,6 +300,56 @@ fun StartMenuOverlay(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 horizontalAlignment = Alignment.End,
             ) {
+                Surface(
+                    onClick = onCycleRaceMode,
+                    color = GlassPanel,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, GlassBorder),
+                    modifier = Modifier.width(actionWidth).height(34.dp).testTag("race_mode_selector"),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            text = "MODE: ${selectedRaceMode.title}",
+                            color = NeonIce,
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.sp,
+                            maxLines = 1,
+                        )
+                    }
+                }
+
+                Surface(
+                    onClick = onStartRace,
+                    color = NeonCyan.copy(alpha = 0.18f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.2.dp, NeonCyan),
+                    modifier = Modifier
+                        .width(actionWidth)
+                        .height(42.dp)
+                        .testTag("start_race_button"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        Text(
+                            text = "STREET RACE",
+                            color = NeonIce,
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp,
+                            letterSpacing = 0.7.sp,
+                            maxLines = 1,
+                        )
+                    }
+                }
+
                 Surface(
                     onClick = onStartTour,
                     color = NeonMagenta.copy(alpha = 0.24f),

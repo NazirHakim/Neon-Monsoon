@@ -52,6 +52,13 @@ class CityRenderer(
     @Volatile var weatherMode: WeatherMode = WeatherMode.DYNAMIC
     @Volatile var inMenu: Boolean = true
     @Volatile var tourMode: Boolean = false
+    @Volatile private var raceDirector: RaceDirector? = null
+
+    fun startRace(mode: RaceMode, region: WorldRegion) {
+        raceDirector = RaceDirector(mode, region).also { it.start() }
+    }
+
+    fun stopRace() { raceDirector = null }
 
     private var builtCar: CarSpec = CarSpec.KAZE_GTX
     private var tourTime: Float = 0f
@@ -922,7 +929,9 @@ class CityRenderer(
         updateAtmosphere(rawDt)
 
         val simInput = if (inMenu || tourMode) CarInput() else input
-        physics.update(rawDt, simInput)
+        val activeRace = raceDirector
+        physics.update(rawDt * (activeRace?.simulationScale ?: 1f), simInput)
+        activeRace?.update(rawDt, physics.posX, physics.posZ, physics.heading, physics.speedMs)
         audio.updateTelemetry(
             rpm = physics.rpmNorm,
             throttleIn = simInput.throttle,
@@ -1075,6 +1084,12 @@ class CityRenderer(
                     graphicsQuality = quality,
                     ultraGraphics = quality != GraphicsQuality.LOW,
                     trafficBlips = blips,
+                    raceStatus = activeRace?.session?.status?.name ?: "FREE ROAM",
+                    racePosition = if (activeRace == null) 0 else activeRace.racePosition,
+                    raceLap = activeRace?.session?.completedLaps?.plus(1) ?: 0,
+                    raceLaps = activeRace?.mode?.laps ?: 0,
+                    raceElapsedSeconds = activeRace?.session?.elapsedSeconds ?: 0f,
+                    raceRegion = activeRace?.region?.location ?: "",
                 )
             )
         }
@@ -1243,6 +1258,15 @@ class CityRenderer(
                 Matrix.translateM(modelM, 0, c.x, c.y, c.z)
                 Matrix.rotateM(modelM, 0, Math.toDegrees(c.yaw.toDouble()).toFloat(), 0f, 1f, 0f)
                 drawMesh(tm, modelM, activeVp)
+            }
+            raceDirector?.opponents?.forEach { opponent ->
+                val dx = opponent.x - eyeX; val dz = opponent.z - eyeZ
+                if (dx * dx + dz * dz <= cullSq) {
+                    Matrix.setIdentityM(modelM, 0)
+                    Matrix.translateM(modelM, 0, opponent.x, 0f, opponent.z)
+                    Matrix.rotateM(modelM, 0, Math.toDegrees(opponent.heading.toDouble()).toFloat(), 0f, 1f, 0f)
+                    drawMesh(tm, modelM, activeVp)
+                }
             }
         }
 

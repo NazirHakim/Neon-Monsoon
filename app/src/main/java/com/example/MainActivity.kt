@@ -24,6 +24,8 @@ import com.example.game.GraphicsQuality
 import com.example.game.HudSnapshot
 import com.example.game.LocalPrefs
 import com.example.game.PhysicsEngine
+import com.example.game.RaceMode
+import com.example.game.WorldRegion
 import com.example.game.SynthAudioEngine
 import com.example.game.WeatherMode
 import com.example.ui.GameHud
@@ -50,6 +52,7 @@ class MainActivity : ComponentActivity() {
     private var inMenu by mutableStateOf(true)
     private var selectedCar by mutableStateOf(CarSpec.KAZE_GTX)
     private var weatherMode by mutableStateOf(WeatherMode.DYNAMIC)
+    private var selectedRaceMode by mutableStateOf(RaceMode.STREET_CIRCUIT)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -122,10 +125,13 @@ class MainActivity : ComponentActivity() {
                             weatherMode = weatherMode,
                             bestDriftScore = maxOf(hud.bestDriftScore, prefs.bestDriftScore),
                             isMuted = isMuted,
+                            selectedRaceMode = selectedRaceMode,
+                            onCycleRaceMode = ::cycleRaceMode,
                             onSelectCar = ::selectCar,
                             onSelectWeather = ::selectWeather,
                             onToggleMute = ::toggleMute,
                             onStartDrive = ::startDriving,
+                            onStartRace = ::startStreetRace,
                             onStartTour = {
                                 inMenu = false
                                 renderer.inMenu = false
@@ -302,6 +308,20 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startDriving() {
+        renderer.stopRace()
+        inMenu = false
+        renderer.inMenu = false
+        renderer.tourMode = false
+        hudFlow.value = hudFlow.value.copy(tourActive = false)
+    }
+
+    private fun cycleRaceMode() {
+        val modes = RaceMode.entries
+        selectedRaceMode = modes[(modes.indexOf(selectedRaceMode) + 1) % modes.size]
+    }
+
+    private fun startStreetRace() {
+        renderer.startRace(selectedRaceMode, WorldRegion.DUBAI)
         inMenu = false
         renderer.inMenu = false
         renderer.tourMode = false
@@ -309,6 +329,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openMenu() {
+        renderer.stopRace()
         heldKeys.clear()
         touchDrive = TouchDriveState()
         carInput.clear()
