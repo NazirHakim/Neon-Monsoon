@@ -70,6 +70,7 @@ fun StartMenuOverlay(
     onSelectWeather: (WeatherMode) -> Unit,
     onToggleMute: () -> Unit,
     onStartDrive: () -> Unit,
+    onStartRace: () -> Unit,
     onStartTour: () -> Unit,
 ) {
     BoxWithConstraints(
@@ -296,6 +297,33 @@ fun StartMenuOverlay(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 horizontalAlignment = Alignment.End,
             ) {
+                Surface(
+                    onClick = onStartRace,
+                    color = NeonCyan.copy(alpha = 0.18f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.2.dp, NeonCyan),
+                    modifier = Modifier
+                        .width(actionWidth)
+                        .height(42.dp)
+                        .testTag("start_race_button"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        Text(
+                            text = "STREET RACE",
+                            color = NeonIce,
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp,
+                            letterSpacing = 0.7.sp,
+                            maxLines = 1,
+                        )
+                    }
+                }
+
                 Surface(
                     onClick = onStartTour,
                     color = NeonMagenta.copy(alpha = 0.24f),
