@@ -45,6 +45,8 @@ class RaceDirector(
     private val replayFrames = ArrayDeque<RaceFrame>()
     private var elapsed = 0f
     private var collisionCooldown = 0f
+    private var slowMotionRemaining = 0f
+    val simulationScale: Float get() = if (slowMotionRemaining > 0f) 0.38f else 1f
     var lastCollisionStrength: Float = 0f
         private set
 
@@ -70,6 +72,8 @@ class RaceDirector(
         val dt = dtSeconds.coerceIn(0f, 0.05f)
         elapsed += dt
         collisionCooldown = (collisionCooldown - dt).coerceAtLeast(0f)
+        slowMotionRemaining = (slowMotionRemaining - dt).coerceAtLeast(0f)
+        lastCollisionStrength = 0f
         if (session.status == RaceStatus.RACING) {
             session.update(dt, playerX, playerZ)
             opponents.forEach { updateOpponent(it, dt) }
@@ -82,6 +86,7 @@ class RaceDirector(
                         lastCollisionStrength = ((4.4f - sqrt(distanceSq)) / 4.4f)
                             .coerceIn(0.12f, 1f)
                         collisionCooldown = 0.85f
+                        slowMotionRemaining = 0.42f
                         break
                     }
                 }
