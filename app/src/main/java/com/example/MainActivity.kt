@@ -24,6 +24,8 @@ import com.example.game.GraphicsQuality
 import com.example.game.HudSnapshot
 import com.example.game.LocalPrefs
 import com.example.game.PhysicsEngine
+import com.example.game.RaceMode
+import com.example.game.WorldRegion
 import com.example.game.SynthAudioEngine
 import com.example.game.WeatherMode
 import com.example.ui.GameHud
@@ -126,6 +128,7 @@ class MainActivity : ComponentActivity() {
                             onSelectWeather = ::selectWeather,
                             onToggleMute = ::toggleMute,
                             onStartDrive = ::startDriving,
+                            onStartRace = ::startStreetRace,
                             onStartTour = {
                                 inMenu = false
                                 renderer.inMenu = false
@@ -302,6 +305,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startDriving() {
+        inMenu = false
+        renderer.inMenu = false
+        renderer.tourMode = false
+        hudFlow.value = hudFlow.value.copy(tourActive = false)
+    }
+
+    private fun startStreetRace() {
+        renderer.startRace(RaceMode.STREET_CIRCUIT, WorldRegion.DUBAI)
         inMenu = false
         renderer.inMenu = false
         renderer.tourMode = false
