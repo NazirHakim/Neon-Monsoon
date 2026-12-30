@@ -81,6 +81,31 @@ enum class WeatherMode(val label: String, val fixedRain: Float?) {
     }
 }
 
+/** Scalable Android OpenGL ES 2.0 graphics tiers prioritizing smooth gameplay on Low. */
+enum class GraphicsQuality(
+    val label: String,
+    val shortLabel: String,
+    val level: Float,            // 0 = Low, 1 = Medium, 2 = High, 3 = Ultra
+    val usePostProcess: Boolean,
+    val useMotionBlur: Boolean,
+    val useSkyDome: Boolean,
+    val useShadows: Boolean,
+    val useShadowMap: Boolean,   // 512x512 RGBA-packed depth shadow FBO (Ultra only)
+    val usePlanarRefl: Boolean,  // Offscreen mirrored-camera reflection FBO (High/Ultra)
+    val reflDivisor: Int,        // 4 = quarter-res (High), 2 = half-res (Ultra)
+    val maxRainStreaks: Int,
+) {
+    LOW("LOW", "LOW", 0f, false, false, false, false, false, false, 4, 220),
+    MEDIUM("MEDIUM", "MED", 1f, true, false, true, true, false, false, 4, 380),
+    HIGH("HIGH", "HIGH", 2f, true, true, true, true, false, true, 4, 640),
+    ULTRA("ULTRA", "ULTRA", 3f, true, true, true, true, true, true, 2, 900);
+
+    fun next(): GraphicsQuality {
+        val all = entries
+        return all[(ordinal + 1) % all.size]
+    }
+}
+
 /** Shared lock-free input state written by UI/Keyboard and read by the 120 Hz physics loop. */
 class CarInput {
     @Volatile var throttle: Float = 0f
@@ -127,6 +152,7 @@ data class HudSnapshot(
     val rainIntensity: Float = 0.55f,
     val rainLabel: String = "STEADY",
     val skyPhaseLabel: String = "DUSK",
+    val graphicsQuality: GraphicsQuality = GraphicsQuality.ULTRA,
     val ultraGraphics: Boolean = true,
     val trafficBlips: List<TrafficBlip> = emptyList(),
 )

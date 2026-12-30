@@ -2,11 +2,15 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.example.game.CameraView
 import com.example.game.CarInput
 import com.example.game.CarSpec
 import com.example.game.CityAndCarMeshes
 import com.example.game.CityLayout
+import com.example.game.GlMesh
+import com.example.game.GraphicsQuality
 import com.example.game.LocalPrefs
+import com.example.game.MaterialId
 import com.example.game.MovieTourPath
 import com.example.game.PhysicsEngine
 import com.example.game.SynthAudioEngine
@@ -55,6 +59,16 @@ class NeonMonsoonFullTest {
         }
         prefs.bestDriftScore = 4250
         assertEquals(4250, prefs.bestDriftScore)
+
+        assertEquals(listOf("LOW", "MEDIUM", "HIGH", "ULTRA"), GraphicsQuality.entries.map { it.label })
+        assertEquals(GraphicsQuality.MEDIUM, GraphicsQuality.LOW.next())
+        assertEquals(GraphicsQuality.HIGH, GraphicsQuality.MEDIUM.next())
+        assertEquals(GraphicsQuality.ULTRA, GraphicsQuality.HIGH.next())
+        assertEquals(GraphicsQuality.LOW, GraphicsQuality.ULTRA.next())
+        for (q in GraphicsQuality.entries) {
+            prefs.savedGraphicsQuality = q
+            assertEquals(q, prefs.savedGraphicsQuality)
+        }
     }
 
     @Test
@@ -243,5 +257,114 @@ class NeonMonsoonFullTest {
         assertTrue("Tour must visit Lantern Market", landmarks.any { it.contains("LANTERN") })
         assertTrue("Tour must visit Neon Bay Bridge", landmarks.any { it.contains("BRIDGE") })
         assertTrue("Tour must visit Harbor Docks", landmarks.any { it.contains("HARBOR") })
+    }
+
+    @Test
+    fun `steering left turns left and right turns right in openGL coordinates`() {
+        val dt = 1f / 60f
+
+        // 1. W / GAS accelerates forward (+Z at heading = 0)
+        val pFwd = PhysicsEngine()
+        val startX = pFwd.posX
+        val startZ = pFwd.posZ
+        val gasInput = CarInput().apply { throttle = 1f }
+        for (i in 0 until 60) pFwd.update(dt, gasInput)
+        assertTrue("W/GAS should move car forward (+Z), delta=${pFwd.posZ - startZ}", pFwd.posZ > startZ + 5f)
+        assertEquals("Straight gas should keep X centered", startX, pFwd.posX, 0.05f)
+
+        // 2. Holding LEFT (-1f) turns toward screen-LEFT (+X, heading > 0) in right-handed Y-up OpenGL
+        val pLeft = PhysicsEngine()
+        val leftInput = CarInput().apply { throttle = 1f; steer = -1f }
+        for (i in 0 until 60) pLeft.update(dt, leftInput)
+        assertTrue("LEFT steer should increase heading (CCW from above), got ${pLeft.heading}", pLeft.heading > 0.1f)
+        assertTrue("LEFT steer should turn car toward +X (screen-LEFT), deltaX=${pLeft.posX - startX}", pLeft.posX > startX + 0.5f)
+        assertTrue("Steering wheel & front wheels should angle positive for LEFT", pLeft.steerVisual > 0.05f)
+
+        // 3. Holding RIGHT (+1f) turns toward screen-RIGHT (-X, heading < 0)
+        val pRight = PhysicsEngine()
+        val rightInput = CarInput().apply { throttle = 1f; steer = 1f }
+        for (i in 0 until 60) pRight.update(dt, rightInput)
+        assertTrue("RIGHT steer should decrease heading (CW from above), got ${pRight.heading}", pRight.heading < -0.1f)
+        assertTrue("RIGHT steer should turn car toward -X (screen-RIGHT), deltaX=${pRight.posX - startX}", pRight.posX < startX - 0.5f)
+        assertTrue("Steering wheel & front wheels should angle negative for RIGHT", pRight.steerVisual < -0.05f)
+
+        // 4. BRAKE stops forward motion and reverses (-Z)
+        val pBrake = PhysicsEngine()
+        for (i in 0 until 60) pBrake.update(dt, gasInput)
+        val speedBeforeBrake = pBrake.speedMs
+        val brakeInput = CarInput().apply { brake = 1f }
+        for (i in 0 until 20) pBrake.update(dt, brakeInput)
+        assertTrue("BRAKE must slow forward speed", pBrake.speedMs < speedBeforeBrake)
+        assertTrue("isBraking must be true while braking forward", pBrake.isBraking)
+        for (i in 0 until 120) pBrake.update(dt, brakeInput)
+        assertEquals("Continued BRAKE from stop must enter reverse gear R", "R", pBrake.gear)
+
+        // 5. While reversing, LEFT swings rear left / nose right (heading < 0)
+        val pRevLeft = PhysicsEngine()
+        val revLeft = CarInput().apply { brake = 1f; steer = -1f }
+        for (i in 0 until 120) pRevLeft.update(dt, revLeft)
+        assertTrue("Reversing while steering LEFT must turn nose right (heading < 0), got ${pRevLeft.heading}", pRevLeft.heading < -0.1f)
+    }
+
+    @Test
+    fun `all four camera views are preserved and cycle cleanly`() {
+        val labels = CameraView.entries.map { it.label }
+        assertEquals(listOf("BEHIND", "HOOD", "INSIDE", "MOVIE"), labels)
+        assertEquals(CameraView.HOOD, CameraView.CHASE.next())
+        assertEquals(CameraView.COCKPIT, CameraView.HOOD.next())
+        assertEquals(CameraView.CINEMA, CameraView.COCKPIT.next())
+        assertEquals(CameraView.CHASE, CameraView.CINEMA.next())
+    }
+
+    @Test
+    fun `upgraded city and car meshes build cleanly with no NaNs and lean vertex counts`() {
+        fun collectMaterials(name: String, mesh: GlMesh, maxVerts: Int): Set<Float> {
+            assertTrue("$name mesh should be non-empty", mesh.vertexCount > 0)
+            assertTrue("$name mesh too heavy for mobile ($name=${mesh.vertexCount} verts > $maxVerts)", mesh.vertexCount <= maxVerts)
+            val fb = mesh.vertexBuffer.duplicate()
+            fb.position(0)
+            val stride = GlMesh.FLOATS_PER_VERTEX
+            assertEquals(11, stride)
+            val floats = mesh.vertexCount * stride
+            val mats = HashSet<Float>()
+            for (i in 0 until floats) {
+                val v = fb.get(i)
+                assertFalse("$name contains NaN/Inf at float $i", v.isNaN() || v.isInfinite())
+                if (i % stride == 10) {
+                    assertTrue("$name has invalid material ID $v", v in 0f..7f)
+                    mats.add(v)
+                }
+            }
+            return mats
+        }
+
+        val physics = PhysicsEngine()
+        val city = CityAndCarMeshes.buildCityMesh(physics)
+        println("NEON_MONSOON_STATS cityVerts=${city.vertexCount} colliders=${physics.colliders.size}")
+        val cityMats = collectMaterials("city", city, maxVerts = 350_000)
+        assertTrue("city must tag CONCRETE", MaterialId.CONCRETE in cityMats)
+        assertTrue("city must tag GLASS", MaterialId.GLASS in cityMats)
+        assertTrue("city must tag METAL", MaterialId.METAL in cityMats)
+        assertTrue("city must tag FOLIAGE", MaterialId.FOLIAGE in cityMats)
+        assertTrue("city must tag WATER", MaterialId.WATER in cityMats)
+        assertTrue("city must tag FABRIC", MaterialId.FABRIC in cityMats)
+        assertTrue("city must tag EMISSIVE", MaterialId.EMISSIVE in cityMats)
+
+        for (car in CarSpec.entries) {
+            val body = CityAndCarMeshes.buildPlayerCarBody(car)
+            val bodyMats = collectMaterials("car_${car.name}", body, maxVerts = 12_000)
+            assertTrue("car must tag PAINT", MaterialId.PAINT in bodyMats)
+            assertTrue("car must tag GLASS", MaterialId.GLASS in bodyMats)
+            assertTrue("car must tag EMISSIVE", MaterialId.EMISSIVE in bodyMats)
+        }
+        val wheelMats = collectMaterials("wheel", CityAndCarMeshes.buildWheelMesh(), maxVerts = 4_000)
+        assertTrue("wheel must tag CONCRETE (rubber)", MaterialId.CONCRETE in wheelMats)
+        assertTrue("wheel must tag METAL (alloy rim)", MaterialId.METAL in wheelMats)
+        collectMaterials("steering_wheel", CityAndCarMeshes.buildSteeringWheelWithHands(), maxVerts = 4_000)
+        val trafficMats = collectMaterials("traffic", CityAndCarMeshes.buildTrafficCarMesh(), maxVerts = 1_500)
+        assertTrue("traffic must tag PAINT", MaterialId.PAINT in trafficMats)
+        assertTrue("traffic must tag GLASS", MaterialId.GLASS in trafficMats)
+        val pedMats = collectMaterials("pedestrian", CityAndCarMeshes.buildPedestrianMesh(), maxVerts = 2_000)
+        assertTrue("pedestrian must tag FABRIC", MaterialId.FABRIC in pedMats)
     }
 }

@@ -33,4 +33,11 @@ class LocalPrefs(context: Context) {
             return WeatherMode.entries.firstOrNull { it.name == name } ?: WeatherMode.DYNAMIC
         }
         set(value) { prefs.edit().putString("weather_mode", value.name).apply() }
+
+    var savedGraphicsQuality: GraphicsQuality
+        get() {
+            val name = prefs.getString("graphics_quality", GraphicsQuality.ULTRA.name)
+            return GraphicsQuality.entries.firstOrNull { it.name == name } ?: GraphicsQuality.ULTRA
+        }
+        set(value) { prefs.edit().putString("graphics_quality", value.name).apply() }
 }

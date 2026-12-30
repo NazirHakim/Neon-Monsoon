@@ -319,18 +319,20 @@ class PhysicsEngine(private val onImpact: (Float) -> Unit = {}) {
     private fun stepCar(dt: Float, input: CarInput) {
         val fwdX = sin(heading)
         val fwdZ = cos(heading)
-        val rightX = cos(heading)
-        val rightZ = -sin(heading)
+        // True right-handed Y-up screen-right vector: fwd x up = (-cos(heading), 0, sin(heading))
+        val rightX = -cos(heading)
+        val rightZ = sin(heading)
 
         // Decompose velocity into car-local forward and lateral (sideways) components
         var vFwd = velX * fwdX + velZ * fwdZ
         var vLat = velX * rightX + velZ * rightZ
         val absSpeed = abs(vFwd)
 
-        // Speed-sensitive steering (planted at high speed, agile when slow)
+        // Speed-sensitive steering (planted at high speed, agile when slow).
+        // OpenGL +Y rotation is CCW from above: +steerVisual turns LEFT, -steerVisual turns RIGHT.
         val speedFactor = (absSpeed / 58f).coerceIn(0f, 1f)
         val maxSteer = MAX_STEER_LOW + (MAX_STEER_HIGH - MAX_STEER_LOW) * speedFactor
-        val targetSteer = input.steer.coerceIn(-1f, 1f) * maxSteer
+        val targetSteer = -input.steer.coerceIn(-1f, 1f) * maxSteer
         val steerRate = if (abs(targetSteer) > abs(steerVisual)) 5.8f else 8.2f
         steerVisual += (targetSteer - steerVisual) * min(1f, steerRate * dt)
 
@@ -398,24 +400,24 @@ class PhysicsEngine(private val onImpact: (Float) -> Unit = {}) {
         }
         heading += angularVel * dt
 
-        // Centrifugal sideways slide force kicks the back out when yawing hard at speed!
+        // Centrifugal sideways slide force kicks the back out toward the outside of the turn!
         val centrifugal = vFwd * angularVel
-        vLat -= centrifugal * 0.78f * dt
+        vLat += centrifugal * 0.78f * dt
         // Apply tire lateral friction resisting sideways slide
         val latDamp = min(1f, effectiveGrip * dt)
         vLat *= (1f - latDamp)
 
         // Subtle power-slide extra push when on throttle in a drift (feels like RWD/AWD tuner!)
         if (isDrifting && input.throttle > 0.25f) {
-            vLat += (if (angularVel > 0f) -1f else 1f) * 1.9f * dt
+            vLat += (if (angularVel > 0f) 1f else -1f) * 1.9f * dt
             vFwd *= (1f - 0.14f * dt)
         }
 
         // Convert back to world velocity
         val newFwdX = sin(heading)
         val newFwdZ = cos(heading)
-        val newRightX = cos(heading)
-        val newRightZ = -sin(heading)
+        val newRightX = -cos(heading)
+        val newRightZ = sin(heading)
         velX = newFwdX * vFwd + newRightX * vLat
         velZ = newFwdZ * vFwd + newRightZ * vLat
 

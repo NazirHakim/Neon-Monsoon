@@ -15,6 +15,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -63,12 +64,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.R
 import com.example.game.CityLayout
+import com.example.game.GraphicsQuality
 import com.example.game.HudSnapshot
 import com.example.ui.theme.DeepIndigo
 import com.example.ui.theme.GlassBorder
@@ -154,193 +157,235 @@ fun GameHud(
                     )
                 }
             }
-        }
-        return
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-    ) {
-        // TOP-LEFT: Rotating heading-up minimap + District + FPS / 120 Hz badge
-        Column(
-            modifier = Modifier.align(Alignment.TopStart),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            MinimapRadar(
-                hud = hud,
-                size = 104.dp,
-            )
-            DistrictBadge(
-                districtName = hud.districtName,
-                fps = hud.fps,
-                physicsHz = hud.physicsHz,
-                skyPhaseLabel = hud.skyPhaseLabel,
-                rainLabel = hud.rainLabel,
-                rainPct = (hud.rainIntensity * 100f).toInt(),
-            )
-        }
-
-        // TOP-CENTER: Drift Score card + live drift combo indicator
-        Column(
-            modifier = Modifier.align(Alignment.TopCenter),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            DriftScoreCard(
-                totalScore = hud.totalDriftScore,
-                bestScore = hud.bestDriftScore,
-            )
-            AnimatedVisibility(
-                visible = hud.isDrifting || hud.liveDriftPoints > 0,
-                enter = fadeIn() + scaleIn(initialScale = 0.85f),
-                exit = fadeOut() + scaleOut(targetScale = 0.85f),
-            ) {
-                LiveDriftPill(
-                    points = hud.liveDriftPoints,
-                    multiplier = hud.driftMultiplier,
-                    angleDeg = hud.driftAngleDeg,
-                )
-            }
-            AnimatedVisibility(
-                visible = !hud.isDrifting && hud.liveDriftPoints == 0 && hud.lastBankedToast > 0,
-                enter = fadeIn() + scaleIn(initialScale = 0.9f),
-                exit = fadeOut(),
-            ) {
-                Surface(
-                    color = NeonEmerald.copy(alpha = 0.22f),
-                    border = BorderStroke(1.dp, NeonEmerald.copy(alpha = 0.8f)),
-                    shape = RoundedCornerShape(999.dp),
-                ) {
-                    Text(
-                        text = "+${hud.lastBankedToast} BANKED",
-                        color = NeonEmerald,
-                        fontFamily = JetBrainsMonoFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        letterSpacing = 0.8.sp,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                    )
-                }
-            }
-        }
-
-        // TOP-RIGHT: Camera, Keys, Reset, Mute quick controls (all >= 48.dp touch target)
-        Row(
-            modifier = Modifier.align(Alignment.TopEnd),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Surface(
-                onClick = onToggleGraphics,
-                color = if (hud.ultraGraphics) NeonMagenta.copy(alpha = 0.24f) else GlassPanel,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, if (hud.ultraGraphics) NeonMagenta else GlassBorder),
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("graphics_toggle_button"),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        text = if (hud.ultraGraphics) "ULTRA" else "CLASSIC",
-                        color = if (hud.ultraGraphics) NeonIce else TextSecondary,
-                        fontFamily = JetBrainsMonoFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 10.sp,
-                        letterSpacing = 0.8.sp,
-                    )
-                }
-            }
-
-            Surface(
-                onClick = onCycleCamera,
-                color = GlassPanel,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, GlassBorder),
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("camera_button"),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_videocam),
-                        contentDescription = stringResource(R.string.action_camera),
-                        tint = NeonCyan,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = hud.cameraView.label,
-                        color = TextPrimary,
-                        fontFamily = JetBrainsMonoFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        letterSpacing = 0.8.sp,
-                    )
-                }
-            }
-
-            HudIconButton(
-                onClick = onToggleTour,
-                painter = painterResource(R.drawable.ic_movie),
-                contentDesc = "Movie Tour (T)",
-                tint = NeonMagenta,
-                tag = "tour_button",
-            )
-            HudIconButton(
-                onClick = onOpenMenu,
-                icon = Icons.Rounded.Home,
-                contentDesc = "Start Menu",
-                tint = NeonIce,
-                tag = "menu_button",
-            )
-            HudIconButton(
-                onClick = { onToggleKeysDialog(true) },
-                painter = painterResource(R.drawable.ic_keyboard),
-                contentDesc = stringResource(R.string.action_keys),
-                tint = NeonIce,
-                tag = "keys_button",
-            )
-            HudIconButton(
-                onClick = onResetCar,
-                painter = painterResource(R.drawable.ic_restart_alt),
-                contentDesc = stringResource(R.string.action_reset),
-                tint = NeonAmber,
-                tag = "reset_button",
-            )
             HudIconButton(
                 onClick = onToggleMute,
                 painter = painterResource(if (isMuted) R.drawable.ic_volume_off else R.drawable.ic_volume_up),
                 contentDesc = if (isMuted) stringResource(R.string.action_unmute) else stringResource(R.string.action_mute),
                 tint = if (isMuted) NeonCrimson else NeonCyan,
-                tag = "mute_button",
+                tag = "tour_mute_button",
+                modifier = Modifier.align(Alignment.TopEnd),
             )
+        }
+        return
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+    ) {
+        val compact = maxWidth < 800.dp
+        val radarSize = if (compact) 74.dp else 94.dp
+        val padSize = if (compact) 62.dp else 70.dp
+        val gasWidth = if (compact) 78.dp else 88.dp
+        val dialSize = if (compact) 96.dp else 116.dp
+        val nitroWidth = if (compact) 104.dp else 124.dp
+
+        // UNIFIED TOP BAR: prevents minimap, drift score & quick toolbar from ever overlapping
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top,
+        ) {
+            // TOP-LEFT: Rotating heading-up minimap + compact District / Telemetry badge beside it
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                MinimapRadar(
+                    hud = hud,
+                    size = radarSize,
+                )
+                DistrictBadge(
+                    districtName = hud.districtName,
+                    fps = hud.fps,
+                    physicsHz = hud.physicsHz,
+                    skyPhaseLabel = hud.skyPhaseLabel,
+                    rainLabel = hud.rainLabel,
+                    rainPct = (hud.rainIntensity * 100f).toInt(),
+                    compact = compact,
+                )
+            }
+
+            // TOP-CENTER: Drift Score card + live drift combo indicator
+            Column(
+                modifier = Modifier.padding(horizontal = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                DriftScoreCard(
+                    totalScore = hud.totalDriftScore,
+                    bestScore = hud.bestDriftScore,
+                    compact = compact,
+                )
+                AnimatedVisibility(
+                    visible = hud.isDrifting || hud.liveDriftPoints > 0,
+                    enter = fadeIn() + scaleIn(initialScale = 0.85f),
+                    exit = fadeOut() + scaleOut(targetScale = 0.85f),
+                ) {
+                    LiveDriftPill(
+                        points = hud.liveDriftPoints,
+                        multiplier = hud.driftMultiplier,
+                        angleDeg = hud.driftAngleDeg,
+                    )
+                }
+                AnimatedVisibility(
+                    visible = !hud.isDrifting && hud.liveDriftPoints == 0 && hud.lastBankedToast > 0,
+                    enter = fadeIn() + scaleIn(initialScale = 0.9f),
+                    exit = fadeOut(),
+                ) {
+                    Surface(
+                        color = NeonEmerald.copy(alpha = 0.22f),
+                        border = BorderStroke(1.dp, NeonEmerald.copy(alpha = 0.8f)),
+                        shape = RoundedCornerShape(999.dp),
+                    ) {
+                        Text(
+                            text = "+${hud.lastBankedToast} BANKED",
+                            color = NeonEmerald,
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp,
+                            letterSpacing = 0.6.sp,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+            }
+
+            // TOP-RIGHT: Camera, Movie Tour, Menu, Graphics, Keys, Reset, Mute (all >= 48.dp touch target)
+            if (compact) {
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CameraCycleChip(
+                            cameraLabel = hud.cameraView.label,
+                            compact = true,
+                            onClick = onCycleCamera,
+                        )
+                        HudIconButton(
+                            onClick = onToggleTour,
+                            painter = painterResource(R.drawable.ic_movie),
+                            contentDesc = "Movie Tour (T)",
+                            tint = NeonMagenta,
+                            tag = "tour_button",
+                        )
+                        HudIconButton(
+                            onClick = onOpenMenu,
+                            icon = Icons.Rounded.Home,
+                            contentDesc = "Start Menu",
+                            tint = NeonIce,
+                            tag = "menu_button",
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        GraphicsToggleChip(
+                            quality = hud.graphicsQuality,
+                            compact = true,
+                            onClick = onToggleGraphics,
+                        )
+                        HudIconButton(
+                            onClick = { onToggleKeysDialog(true) },
+                            painter = painterResource(R.drawable.ic_keyboard),
+                            contentDesc = stringResource(R.string.action_keys),
+                            tint = NeonIce,
+                            tag = "keys_button",
+                        )
+                        HudIconButton(
+                            onClick = onResetCar,
+                            painter = painterResource(R.drawable.ic_restart_alt),
+                            contentDesc = stringResource(R.string.action_reset),
+                            tint = NeonAmber,
+                            tag = "reset_button",
+                        )
+                        HudIconButton(
+                            onClick = onToggleMute,
+                            painter = painterResource(if (isMuted) R.drawable.ic_volume_off else R.drawable.ic_volume_up),
+                            contentDesc = if (isMuted) stringResource(R.string.action_unmute) else stringResource(R.string.action_mute),
+                            tint = if (isMuted) NeonCrimson else NeonCyan,
+                            tag = "mute_button",
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    GraphicsToggleChip(
+                        quality = hud.graphicsQuality,
+                        compact = false,
+                        onClick = onToggleGraphics,
+                    )
+                    CameraCycleChip(
+                        cameraLabel = hud.cameraView.label,
+                        compact = false,
+                        onClick = onCycleCamera,
+                    )
+                    HudIconButton(
+                        onClick = onToggleTour,
+                        painter = painterResource(R.drawable.ic_movie),
+                        contentDesc = "Movie Tour (T)",
+                        tint = NeonMagenta,
+                        tag = "tour_button",
+                    )
+                    HudIconButton(
+                        onClick = onOpenMenu,
+                        icon = Icons.Rounded.Home,
+                        contentDesc = "Start Menu",
+                        tint = NeonIce,
+                        tag = "menu_button",
+                    )
+                    HudIconButton(
+                        onClick = { onToggleKeysDialog(true) },
+                        painter = painterResource(R.drawable.ic_keyboard),
+                        contentDesc = stringResource(R.string.action_keys),
+                        tint = NeonIce,
+                        tag = "keys_button",
+                    )
+                    HudIconButton(
+                        onClick = onResetCar,
+                        painter = painterResource(R.drawable.ic_restart_alt),
+                        contentDesc = stringResource(R.string.action_reset),
+                        tint = NeonAmber,
+                        tag = "reset_button",
+                    )
+                    HudIconButton(
+                        onClick = onToggleMute,
+                        painter = painterResource(if (isMuted) R.drawable.ic_volume_off else R.drawable.ic_volume_up),
+                        contentDesc = if (isMuted) stringResource(R.string.action_unmute) else stringResource(R.string.action_mute),
+                        tint = if (isMuted) NeonCrimson else NeonCyan,
+                        tag = "mute_button",
+                    )
+                }
+            }
         }
 
         // BOTTOM-LEFT: Multi-touch Steering pads
         Row(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(bottom = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
             HoldPadButton(
                 label = "LEFT",
                 active = touchState.left,
                 accentColor = NeonCyan,
-                width = 68.dp,
-                height = 68.dp,
+                width = padSize,
+                height = padSize,
                 testTag = "steer_left_button",
                 onHoldChange = { held -> onTouchControl(TouchControl.LEFT, held) },
             ) {
@@ -348,15 +393,15 @@ fun GameHud(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = "Steer Left",
                     tint = if (touchState.left) VoidNight else TextPrimary,
-                    modifier = Modifier.size(28.dp),
+                    modifier = Modifier.size(if (compact) 26.dp else 28.dp),
                 )
             }
             HoldPadButton(
                 label = "RIGHT",
                 active = touchState.right,
                 accentColor = NeonCyan,
-                width = 68.dp,
-                height = 68.dp,
+                width = padSize,
+                height = padSize,
                 testTag = "steer_right_button",
                 onHoldChange = { held -> onTouchControl(TouchControl.RIGHT, held) },
             ) {
@@ -364,7 +409,7 @@ fun GameHud(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                     contentDescription = "Steer Right",
                     tint = if (touchState.right) VoidNight else TextPrimary,
-                    modifier = Modifier.size(28.dp),
+                    modifier = Modifier.size(if (compact) 26.dp else 28.dp),
                 )
             }
         }
@@ -373,7 +418,7 @@ fun GameHud(
         Column(
             modifier = Modifier.align(Alignment.BottomCenter),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             SpeedDialGauge(
                 speedKmh = hud.speedKmh,
@@ -381,24 +426,26 @@ fun GameHud(
                 gear = hud.gear,
                 isBraking = hud.isBraking,
                 isDrifting = hud.isDrifting,
+                dialSize = dialSize,
+                compact = compact,
             )
-            NitroBar(nitroNorm = hud.nitroNorm)
+            NitroBar(nitroNorm = hud.nitroNorm, barWidth = nitroWidth)
         }
 
         // BOTTOM-RIGHT: Multi-touch DRIFT / NITRO + BRAKE / GAS pedals
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(bottom = 6.dp),
+                .padding(bottom = 4.dp),
             horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)) {
                 HoldPadButton(
                     label = stringResource(R.string.label_drift),
                     active = touchState.handbrake,
                     accentColor = NeonMagenta,
-                    width = 76.dp,
+                    width = if (compact) 70.dp else 76.dp,
                     height = 48.dp,
                     testTag = "drift_button",
                     onHoldChange = { held -> onTouchControl(TouchControl.HANDBRAKE, held) },
@@ -409,14 +456,14 @@ fun GameHud(
                         fontFamily = JetBrainsMonoFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
-                        letterSpacing = 0.8.sp,
+                        letterSpacing = 0.6.sp,
                     )
                 }
                 HoldPadButton(
                     label = stringResource(R.string.label_nitro),
                     active = touchState.nitro,
                     accentColor = NeonCyan,
-                    width = 76.dp,
+                    width = if (compact) 70.dp else 76.dp,
                     height = 48.dp,
                     testTag = "nitro_button",
                     onHoldChange = { held -> onTouchControl(TouchControl.NITRO, held) },
@@ -441,13 +488,13 @@ fun GameHud(
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)) {
                 HoldPadButton(
                     label = "BRAKE",
                     active = touchState.brake,
                     accentColor = NeonCrimson,
-                    width = 68.dp,
-                    height = 68.dp,
+                    width = padSize,
+                    height = padSize,
                     testTag = "brake_button",
                     onHoldChange = { held -> onTouchControl(TouchControl.BRAKE, held) },
                 ) {
@@ -456,15 +503,15 @@ fun GameHud(
                         color = if (touchState.brake) VoidNight else NeonCrimson,
                         fontFamily = JetBrainsMonoFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
+                        fontSize = if (compact) 10.sp else 11.sp,
                     )
                 }
                 HoldPadButton(
                     label = "GAS",
                     active = touchState.gas,
                     accentColor = NeonEmerald,
-                    width = 84.dp,
-                    height = 68.dp,
+                    width = gasWidth,
+                    height = padSize,
                     testTag = "gas_button",
                     onHoldChange = { held -> onTouchControl(TouchControl.GAS, held) },
                 ) {
@@ -473,7 +520,7 @@ fun GameHud(
                         color = if (touchState.gas) VoidNight else NeonEmerald,
                         fontFamily = JetBrainsMonoFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
+                        fontSize = if (compact) 12.sp else 13.sp,
                         letterSpacing = 1.sp,
                     )
                 }
@@ -487,11 +534,91 @@ fun GameHud(
 }
 
 @Composable
+private fun GraphicsToggleChip(
+    quality: GraphicsQuality,
+    compact: Boolean,
+    onClick: () -> Unit,
+) {
+    val accent = when (quality) {
+        GraphicsQuality.LOW -> TextSecondary
+        GraphicsQuality.MEDIUM -> NeonEmerald
+        GraphicsQuality.HIGH -> NeonCyan
+        GraphicsQuality.ULTRA -> NeonMagenta
+    }
+    val active = quality != GraphicsQuality.LOW
+    Surface(
+        onClick = onClick,
+        color = if (active) accent.copy(alpha = 0.22f) else GlassPanel,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, if (active) accent else GlassBorder),
+        modifier = Modifier
+            .height(48.dp)
+            .testTag("graphics_toggle_button"),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = if (compact) 8.dp else 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = if (compact) quality.shortLabel else quality.label,
+                color = if (active) NeonIce else TextSecondary,
+                fontFamily = JetBrainsMonoFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 10.sp,
+                letterSpacing = 0.6.sp,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CameraCycleChip(
+    cameraLabel: String,
+    compact: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        color = GlassPanel,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, GlassBorder),
+        modifier = Modifier
+            .height(48.dp)
+            .testTag("camera_button"),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = if (compact) 9.dp else 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_videocam),
+                contentDescription = stringResource(R.string.action_camera),
+                tint = NeonCyan,
+                modifier = Modifier.size(17.dp),
+            )
+            Text(
+                text = cameraLabel,
+                color = TextPrimary,
+                fontFamily = JetBrainsMonoFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 10.sp,
+                letterSpacing = 0.7.sp,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
 private fun HudIconButton(
     onClick: () -> Unit,
     contentDesc: String,
     tint: Color,
     tag: String,
+    modifier: Modifier = Modifier,
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     painter: Painter? = null,
 ) {
@@ -499,7 +626,7 @@ private fun HudIconButton(
         color = GlassPanel,
         shape = RoundedCornerShape(12.dp),
         border = BorderStroke(1.dp, GlassBorder),
-        modifier = Modifier.size(48.dp),
+        modifier = modifier.size(48.dp),
     ) {
         IconButton(
             onClick = onClick,
@@ -512,14 +639,14 @@ private fun HudIconButton(
                     painter = painter,
                     contentDescription = contentDesc,
                     tint = tint,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(21.dp),
                 )
             } else if (icon != null) {
                 Icon(
                     imageVector = icon,
                     contentDescription = contentDesc,
                     tint = tint,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(21.dp),
                 )
             }
         }
@@ -574,6 +701,7 @@ private fun DistrictBadge(
     skyPhaseLabel: String,
     rainLabel: String,
     rainPct: Int,
+    compact: Boolean,
 ) {
     val dotColor = when {
         districtName.startsWith("LANTERN") -> NeonMagenta
@@ -586,8 +714,9 @@ private fun DistrictBadge(
         border = BorderStroke(1.dp, dotColor.copy(alpha = 0.45f)),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(horizontal = if (compact) 7.dp else 9.dp, vertical = 5.dp),
+            horizontalAlignment = Alignment.Start,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -604,60 +733,72 @@ private fun DistrictBadge(
                     color = TextPrimary,
                     fontFamily = SpaceGroteskFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 10.sp,
-                    letterSpacing = 0.8.sp,
+                    fontSize = if (compact) 10.sp else 11.sp,
+                    letterSpacing = 0.7.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Text(
-                text = "$skyPhaseLabel • $rainLabel $rainPct%",
+                text = if (compact) "$skyPhaseLabel • $rainPct%" else "$skyPhaseLabel • $rainLabel $rainPct%",
                 color = NeonIce.copy(alpha = 0.9f),
                 fontFamily = JetBrainsMonoFamily,
                 fontSize = 8.sp,
                 letterSpacing = 0.4.sp,
+                maxLines = 1,
             )
             Text(
-                text = "$fps FPS • $physicsHz HZ",
+                text = "$fps FPS • ${physicsHz}HZ",
                 color = TextSecondary,
                 fontFamily = JetBrainsMonoFamily,
                 fontSize = 8.sp,
-                letterSpacing = 0.5.sp,
+                letterSpacing = 0.4.sp,
+                maxLines = 1,
             )
         }
     }
 }
 
 @Composable
-private fun DriftScoreCard(totalScore: Int, bestScore: Int) {
+private fun DriftScoreCard(
+    totalScore: Int,
+    bestScore: Int,
+    compact: Boolean,
+) {
     Surface(
         color = GlassPanel,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         border = BorderStroke(1.dp, GlassBorder),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+            modifier = Modifier.padding(
+                horizontal = if (compact) 11.dp else 16.dp,
+                vertical = if (compact) 5.dp else 7.dp,
+            ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 16.dp),
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = stringResource(R.string.label_score),
                     color = TextSecondary,
                     fontFamily = JetBrainsMonoFamily,
-                    fontSize = 9.sp,
-                    letterSpacing = 1.sp,
+                    fontSize = 8.sp,
+                    letterSpacing = 0.9.sp,
                 )
                 Text(
                     text = "%,d".format(totalScore),
                     color = NeonIce,
                     fontFamily = JetBrainsMonoFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp,
+                    fontSize = if (compact) 14.sp else 17.sp,
+                    maxLines = 1,
                 )
             }
             Box(
                 modifier = Modifier
                     .width(1.dp)
-                    .height(24.dp)
+                    .height(20.dp)
                     .background(GlassBorder),
             )
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -665,15 +806,16 @@ private fun DriftScoreCard(totalScore: Int, bestScore: Int) {
                     text = stringResource(R.string.label_best),
                     color = NeonAmber.copy(alpha = 0.85f),
                     fontFamily = JetBrainsMonoFamily,
-                    fontSize = 9.sp,
-                    letterSpacing = 1.sp,
+                    fontSize = 8.sp,
+                    letterSpacing = 0.9.sp,
                 )
                 Text(
                     text = "%,d".format(bestScore),
                     color = NeonAmber,
                     fontFamily = JetBrainsMonoFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
+                    fontSize = if (compact) 13.sp else 15.sp,
+                    maxLines = 1,
                 )
             }
         }
@@ -725,6 +867,8 @@ private fun SpeedDialGauge(
     gear: String,
     isBraking: Boolean,
     isDrifting: Boolean,
+    dialSize: Dp,
+    compact: Boolean,
 ) {
     val smoothRpm by animateFloatAsState(targetValue = rpmNorm.coerceIn(0f, 1.05f), label = "rpmArc")
     val ringColor = when {
@@ -737,7 +881,7 @@ private fun SpeedDialGauge(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(120.dp)
+            .size(dialSize)
             .clip(CircleShape)
             .background(
                 Brush.radialGradient(
@@ -832,15 +976,15 @@ private fun SpeedDialGauge(
                 color = TextPrimary,
                 fontFamily = JetBrainsMonoFamily,
                 fontWeight = FontWeight.Bold,
-                fontSize = 30.sp,
-                lineHeight = 30.sp,
+                fontSize = if (compact) 25.sp else 29.sp,
+                lineHeight = if (compact) 25.sp else 29.sp,
             )
             Text(
                 text = stringResource(R.string.label_kmh),
                 color = TextSecondary,
                 fontFamily = JetBrainsMonoFamily,
-                fontSize = 9.sp,
-                letterSpacing = 1.sp,
+                fontSize = 8.sp,
+                letterSpacing = 0.9.sp,
             )
             Spacer(modifier = Modifier.height(2.dp))
             Box(
@@ -863,17 +1007,17 @@ private fun SpeedDialGauge(
 }
 
 @Composable
-private fun NitroBar(nitroNorm: Float) {
+private fun NitroBar(nitroNorm: Float, barWidth: Dp) {
     val pct by animateFloatAsState(targetValue = nitroNorm.coerceIn(0f, 1f), label = "nitroBar")
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
         modifier = Modifier
-            .width(124.dp)
+            .width(barWidth)
             .clip(RoundedCornerShape(999.dp))
             .background(GlassPanel)
             .border(1.dp, GlassBorder, RoundedCornerShape(999.dp))
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = 7.dp, vertical = 3.dp),
     ) {
         Icon(
             painter = painterResource(R.drawable.ic_bolt),
@@ -929,8 +1073,8 @@ private fun MinimapRadar(hud: HudSnapshot, size: Dp) {
             fun worldToMap(wx: Float, wz: Float): Offset {
                 val dx = wx - px
                 val dz = wz - pz
-                // Match right-handed Y-up basis: fwd = (sinH, cosH), right = (cosH, -sinH)
-                val rightD = dx * cosH - dz * sinH
+                // Match right-handed Y-up basis: fwd = (sinH, cosH), right = (-cosH, sinH)
+                val rightD = -dx * cosH + dz * sinH
                 val fwdD = dx * sinH + dz * cosH
                 return Offset(cx + rightD * scale, cy - fwdD * scale)
             }
@@ -1107,13 +1251,14 @@ private fun KeysHelpDialog(onDismiss: () -> Unit) {
                         )
                     }
                 }
-                KeyRow("W / ↑", "Accelerate")
+                KeyRow("W / ↑", "Accelerate Forward")
                 KeyRow("S / ↓", "Brake / Reverse")
-                KeyRow("A / D or ← / →", "Steer")
+                KeyRow("A / ←", "Steer Left")
+                KeyRow("D / →", "Steer Right")
                 KeyRow("SPACE", "Handbrake / Drift")
                 KeyRow("SHIFT", "Nitro Boost")
                 KeyRow("C", "Switch Camera (Behind / Hood / Inside / Movie)")
-                KeyRow("T", "Slow Movie Tour of the City (for clips)")
+                KeyRow("T", "Toggle Slow Movie Tour of the City")
                 KeyRow("G", "Toggle ULTRA / CLASSIC Graphics")
                 KeyRow("ESC", "Start Menu (Pick Car / Weather)")
                 KeyRow("R", "Reset Car to Boulevard")

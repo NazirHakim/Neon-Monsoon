@@ -20,6 +20,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.game.CarInput
 import com.example.game.CarSpec
 import com.example.game.CityRenderer
+import com.example.game.GraphicsQuality
 import com.example.game.HudSnapshot
 import com.example.game.LocalPrefs
 import com.example.game.PhysicsEngine
@@ -67,11 +68,14 @@ class MainActivity : ComponentActivity() {
         }
 
         val initialCamera = prefs.savedCamera
+        val initialQuality = prefs.savedGraphicsQuality
         hudFlow.value = HudSnapshot(
             bestDriftScore = prefs.bestDriftScore,
             cameraView = initialCamera,
             selectedCar = selectedCar,
             weatherMode = weatherMode,
+            graphicsQuality = initialQuality,
+            ultraGraphics = initialQuality != GraphicsQuality.LOW,
         )
 
         renderer = CityRenderer(
@@ -88,6 +92,7 @@ class MainActivity : ComponentActivity() {
         ).apply {
             this.selectedCar = this@MainActivity.selectedCar
             this.weatherMode = this@MainActivity.weatherMode
+            this.graphicsQuality = initialQuality
             this.inMenu = true
             startPrebuild()
         }
@@ -335,9 +340,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toggleGraphics() {
-        val next = !renderer.ultraGraphics
-        renderer.ultraGraphics = next
-        hudFlow.value = hudFlow.value.copy(ultraGraphics = next)
+        val next = renderer.graphicsQuality.next()
+        renderer.graphicsQuality = next
+        prefs.savedGraphicsQuality = next
+        hudFlow.value = hudFlow.value.copy(
+            graphicsQuality = next,
+            ultraGraphics = next != GraphicsQuality.LOW,
+        )
     }
 
     private fun resetCar() {

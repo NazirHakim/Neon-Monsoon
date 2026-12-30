@@ -4,8 +4,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,12 +21,11 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.ui.res.painterResource
-import com.example.R
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -38,9 +39,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.game.CarSpec
 import com.example.game.WeatherMode
 import com.example.ui.theme.GlassBorder
@@ -68,28 +72,33 @@ fun StartMenuOverlay(
     onStartDrive: () -> Unit,
     onStartTour: () -> Unit,
 ) {
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0x88040714),
-                        Color(0x18040714),
-                        Color(0xAA040714),
+                        Color(0x90040714),
+                        Color(0x0A040714),
+                        Color(0x0A040714),
+                        Color(0xB8040714),
                     ),
                 ),
             )
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
-        // TOP BAR: Game Title + Weather Switcher + Audio Mute
+        val compact = maxWidth < 740.dp
+        val carCardHeight = if (compact) 84.dp else 94.dp
+        val actionWidth = if (compact) 128.dp else 148.dp
+
+        // COMPACT MOBILE-NATIVE TOP HEADER: leaves center showcase completely unobstructed
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
@@ -97,47 +106,57 @@ fun StartMenuOverlay(
                     color = TextPrimary,
                     fontFamily = SpaceGroteskFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 28.sp,
-                    letterSpacing = 2.4.sp,
+                    fontSize = if (compact) 20.sp else 26.sp,
+                    letterSpacing = if (compact) 1.6.sp else 2.2.sp,
+                    maxLines = 1,
                 )
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "OPEN-WORLD DRIFT",
+                        text = if (compact) "NIGHT DRIFT" else "OPEN-WORLD DRIFT",
                         color = NeonCyan,
                         fontFamily = JetBrainsMonoFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 10.sp,
-                        letterSpacing = 1.4.sp,
+                        fontSize = 9.sp,
+                        letterSpacing = 1.2.sp,
+                        maxLines = 1,
                     )
                     if (bestDriftScore > 0) {
-                        Text(
-                            text = "BEST ${"%,d".format(bestDriftScore)}",
-                            color = NeonAmber,
-                            fontFamily = JetBrainsMonoFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp,
-                            letterSpacing = 0.8.sp,
-                        )
+                        Surface(
+                            color = NeonAmber.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(1.dp, NeonAmber.copy(alpha = 0.48f)),
+                        ) {
+                            Text(
+                                text = "BEST ${"%,d".format(bestDriftScore)}",
+                                color = NeonAmber,
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 9.sp,
+                                letterSpacing = 0.6.sp,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
                     }
                 }
             }
 
-            // Weather selector pills + Mute button (all >= 48.dp height)
+            // Weather selector strip + Mute button (all >= 48.dp height)
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Surface(
                     color = GlassPanel,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, GlassBorder),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         for (mode in WeatherMode.entries) {
@@ -145,16 +164,16 @@ fun StartMenuOverlay(
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .height(44.dp)
+                                    .height(48.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(if (selected) NeonCyan.copy(alpha = 0.25f) else Color.Transparent)
                                     .border(
-                                        width = if (selected) 1.2.dp else 0.dp,
+                                        width = if (selected) 1.dp else 0.dp,
                                         color = if (selected) NeonCyan else Color.Transparent,
                                         shape = RoundedCornerShape(10.dp),
                                     )
                                     .clickable { onSelectWeather(mode) }
-                                    .padding(horizontal = 10.dp)
+                                    .padding(horizontal = if (compact) 8.dp else 11.dp)
                                     .testTag("weather_${mode.name.lowercase()}"),
                             ) {
                                 Text(
@@ -163,7 +182,8 @@ fun StartMenuOverlay(
                                     fontFamily = JetBrainsMonoFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.sp,
-                                    letterSpacing = 0.8.sp,
+                                    letterSpacing = 0.6.sp,
+                                    maxLines = 1,
                                 )
                             }
                         }
@@ -186,46 +206,103 @@ fun StartMenuOverlay(
                             painter = painterResource(if (isMuted) R.drawable.ic_volume_off else R.drawable.ic_volume_up),
                             contentDescription = if (isMuted) "Unmute Audio" else "Mute Audio",
                             tint = if (isMuted) NeonCrimson else NeonCyan,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(21.dp),
                         )
                     }
                 }
             }
         }
 
-        // BOTTOM SECTION: 4 Car Cards + Primary DRIVE & MOVIE TOUR Actions
+        // Subtle selected-car badge floating just above the dock to keep hero view crisp
+        val accent = Color(selectedCar.accentR, selectedCar.accentG, selectedCar.accentB)
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(bottom = carCardHeight + 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(14.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(accent),
+            )
+            Text(
+                text = selectedCar.displayName.uppercase(),
+                color = TextPrimary,
+                fontFamily = SpaceGroteskFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+                letterSpacing = 1.2.sp,
+            )
+            Text(
+                text = selectedCar.tagline,
+                color = NeonIce.copy(alpha = 0.78f),
+                fontFamily = JetBrainsMonoFamily,
+                fontSize = 9.sp,
+                maxLines = 1,
+            )
+        }
+
+        // COMPACT BOTTOM DOCK: 4 Car Cards + TOUR & DRIVE controls
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                for (car in CarSpec.entries) {
-                    CarPickerCard(
-                        car = car,
-                        selected = car == selectedCar,
-                        modifier = Modifier.weight(1f),
-                        onClick = { onSelectCar(car) },
-                    )
+            if (compact) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    for (car in CarSpec.entries) {
+                        CarPickerCard(
+                            car = car,
+                            selected = car == selectedCar,
+                            compact = true,
+                            modifier = Modifier
+                                .width(126.dp)
+                                .height(carCardHeight),
+                            onClick = { onSelectCar(car) },
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    for (car in CarSpec.entries) {
+                        CarPickerCard(
+                            car = car,
+                            selected = car == selectedCar,
+                            compact = false,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(carCardHeight),
+                            onClick = { onSelectCar(car) },
+                        )
+                    }
                 }
             }
 
             Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
                 horizontalAlignment = Alignment.End,
             ) {
                 Surface(
                     onClick = onStartTour,
                     color = NeonMagenta.copy(alpha = 0.24f),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.2.dp, NeonMagenta),
                     modifier = Modifier
-                        .width(156.dp)
+                        .width(actionWidth)
                         .height(48.dp)
                         .testTag("menu_tour_button"),
                 ) {
@@ -238,7 +315,7 @@ fun StartMenuOverlay(
                             painter = painterResource(R.drawable.ic_movie),
                             contentDescription = "Start Movie Tour",
                             tint = NeonIce,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(17.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
@@ -246,8 +323,9 @@ fun StartMenuOverlay(
                             color = TextPrimary,
                             fontFamily = JetBrainsMonoFamily,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            letterSpacing = 0.8.sp,
+                            fontSize = 11.sp,
+                            letterSpacing = 0.7.sp,
+                            maxLines = 1,
                         )
                     }
                 }
@@ -258,24 +336,25 @@ fun StartMenuOverlay(
                         containerColor = NeonCyan,
                         contentColor = VoidNight,
                     ),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
-                        .width(156.dp)
-                        .height(54.dp)
+                        .width(actionWidth)
+                        .height(48.dp)
                         .testTag("start_drive_button"),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,
                         contentDescription = "Start Driving",
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "DRIVE",
                         fontFamily = SpaceGroteskFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        letterSpacing = 1.4.sp,
+                        fontSize = 14.sp,
+                        letterSpacing = 1.2.sp,
+                        maxLines = 1,
                     )
                 }
             }
@@ -287,6 +366,7 @@ fun StartMenuOverlay(
 private fun CarPickerCard(
     car: CarSpec,
     selected: Boolean,
+    compact: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
@@ -295,50 +375,40 @@ private fun CarPickerCard(
 
     Surface(
         onClick = onClick,
-        color = if (selected) Color(0xD80D1730) else GlassPanel,
-        shape = RoundedCornerShape(14.dp),
+        color = if (selected) Color(0xDC0D1730) else GlassPanel,
+        shape = RoundedCornerShape(12.dp),
         border = BorderStroke(
             width = if (selected) 2.dp else 1.dp,
             color = if (selected) accentColor else GlassBorder.copy(alpha = 0.35f),
         ),
-        modifier = modifier
-            .height(110.dp)
-            .testTag("car_card_${car.name.lowercase()}"),
+        modifier = modifier.testTag("car_card_${car.name.lowercase()}"),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = 7.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Box(
                     modifier = Modifier
-                        .size(20.dp)
+                        .size(if (compact) 16.dp else 18.dp)
                         .clip(CircleShape)
                         .background(bodyColor)
                         .border(2.dp, accentColor, CircleShape),
                 )
-                Column {
-                    Text(
-                        text = car.displayName,
-                        color = if (selected) TextPrimary else TextSecondary,
-                        fontFamily = SpaceGroteskFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = car.tagline,
-                        color = accentColor.copy(alpha = 0.85f),
-                        fontFamily = JetBrainsMonoFamily,
-                        fontSize = 8.sp,
-                        maxLines = 1,
-                    )
-                }
+                Text(
+                    text = car.displayName,
+                    color = if (selected) TextPrimary else TextSecondary,
+                    fontFamily = SpaceGroteskFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (compact) 11.sp else 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -367,7 +437,7 @@ private fun StatBar(label: String, value: Float, color: Color) {
         Box(
             modifier = Modifier
                 .weight(1f)
-                .height(4.dp)
+                .height(3.5.dp)
                 .clip(RoundedCornerShape(99.dp))
                 .background(Color(0xFF1A2540)),
         ) {
