@@ -54,7 +54,7 @@ class RaceDirector(
     val replaySnapshot: List<RaceFrame> get() = replayFrames.toList()
     val racePosition: Int
         get() {
-            val playerProgress = session.completedCheckpoints
+            val playerProgress = session.result().completedCheckpoints
             val ahead = opponents.count { it.completedLaps * route.size + it.targetIndex > playerProgress }
             return (1 + ahead).coerceIn(1, opponents.size + 1)
         }
