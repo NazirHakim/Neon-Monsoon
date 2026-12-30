@@ -308,6 +308,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startDriving() {
+        renderer.stopRace()
         inMenu = false
         renderer.inMenu = false
         renderer.tourMode = false
@@ -328,6 +329,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openMenu() {
+        renderer.stopRace()
         heldKeys.clear()
         touchDrive = TouchDriveState()
         carInput.clear()
