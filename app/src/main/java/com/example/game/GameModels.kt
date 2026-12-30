@@ -155,6 +155,12 @@ data class HudSnapshot(
     val graphicsQuality: GraphicsQuality = GraphicsQuality.ULTRA,
     val ultraGraphics: Boolean = true,
     val trafficBlips: List<TrafficBlip> = emptyList(),
+    val raceStatus: String = "FREE ROAM",
+    val racePosition: Int = 0,
+    val raceLap: Int = 0,
+    val raceLaps: Int = 0,
+    val raceElapsedSeconds: Float = 0f,
+    val raceRegion: String = "",
 )
 
 /** Shared deterministic 1,600 m x 1,600 m city layout matching the Python prototype. */
