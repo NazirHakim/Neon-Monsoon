@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
     private var inMenu by mutableStateOf(true)
     private var selectedCar by mutableStateOf(CarSpec.KAZE_GTX)
     private var weatherMode by mutableStateOf(WeatherMode.DYNAMIC)
+    private var selectedRaceMode by mutableStateOf(RaceMode.STREET_CIRCUIT)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -124,6 +125,8 @@ class MainActivity : ComponentActivity() {
                             weatherMode = weatherMode,
                             bestDriftScore = maxOf(hud.bestDriftScore, prefs.bestDriftScore),
                             isMuted = isMuted,
+                            selectedRaceMode = selectedRaceMode,
+                            onCycleRaceMode = ::cycleRaceMode,
                             onSelectCar = ::selectCar,
                             onSelectWeather = ::selectWeather,
                             onToggleMute = ::toggleMute,
@@ -311,8 +314,13 @@ class MainActivity : ComponentActivity() {
         hudFlow.value = hudFlow.value.copy(tourActive = false)
     }
 
+    private fun cycleRaceMode() {
+        val modes = RaceMode.entries
+        selectedRaceMode = modes[(modes.indexOf(selectedRaceMode) + 1) % modes.size]
+    }
+
     private fun startStreetRace() {
-        renderer.startRace(RaceMode.STREET_CIRCUIT, WorldRegion.DUBAI)
+        renderer.startRace(selectedRaceMode, WorldRegion.DUBAI)
         inMenu = false
         renderer.inMenu = false
         renderer.tourMode = false
