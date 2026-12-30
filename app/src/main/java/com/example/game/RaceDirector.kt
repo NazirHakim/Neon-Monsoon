@@ -15,6 +15,7 @@ data class RaceOpponent(
     var heading: Float,
     var speedMs: Float,
     var targetIndex: Int = 0,
+    var completedLaps: Int = 0,
 )
 
 data class RaceFrame(
@@ -53,9 +54,9 @@ class RaceDirector(
     val replaySnapshot: List<RaceFrame> get() = replayFrames.toList()
     val racePosition: Int
         get() {
-            val playerProgress = session.completedLaps * route.size + session.nextCheckpointIndex
-            val behind = opponents.count { it.targetIndex > session.nextCheckpointIndex }
-            return (1 + behind).coerceIn(1, opponents.size + 1)
+            val playerProgress = session.completedCheckpoints
+            val ahead = opponents.count { it.completedLaps * route.size + it.targetIndex > playerProgress }
+            return (1 + ahead).coerceIn(1, opponents.size + 1)
         }
 
     fun start() {
@@ -121,7 +122,11 @@ class RaceDirector(
         car.x += sin(car.heading) * car.speedMs * dt
         car.z += cos(car.heading) * car.speedMs * dt
         if (dx * dx + dz * dz < target.radius * target.radius) {
-            car.targetIndex = (car.targetIndex + 1) % route.size
+            car.targetIndex++
+            if (car.targetIndex >= route.size) {
+                car.targetIndex = 0
+                car.completedLaps++
+            }
         }
     }
 
