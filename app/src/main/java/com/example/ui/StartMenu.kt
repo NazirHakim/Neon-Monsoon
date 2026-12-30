@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.game.CarSpec
+import com.example.game.RaceMode
 import com.example.game.WeatherMode
 import com.example.ui.theme.GlassBorder
 import com.example.ui.theme.GlassPanel
@@ -66,6 +67,8 @@ fun StartMenuOverlay(
     weatherMode: WeatherMode,
     bestDriftScore: Int,
     isMuted: Boolean,
+    selectedRaceMode: RaceMode,
+    onCycleRaceMode: () -> Unit,
     onSelectCar: (CarSpec) -> Unit,
     onSelectWeather: (WeatherMode) -> Unit,
     onToggleMute: () -> Unit,
@@ -297,6 +300,29 @@ fun StartMenuOverlay(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 horizontalAlignment = Alignment.End,
             ) {
+                Surface(
+                    onClick = onCycleRaceMode,
+                    color = GlassPanel,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, GlassBorder),
+                    modifier = Modifier.width(actionWidth).height(34.dp).testTag("race_mode_selector"),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            text = "MODE: ${selectedRaceMode.title}",
+                            color = NeonIce,
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.sp,
+                            maxLines = 1,
+                        )
+                    }
+                }
+
                 Surface(
                     onClick = onStartRace,
                     color = NeonCyan.copy(alpha = 0.18f),
