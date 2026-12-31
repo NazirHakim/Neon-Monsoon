@@ -1397,29 +1397,61 @@ class CityRenderer(
                 drawMesh(tm, modelM, activeVp)
             }
 
-            // Render AI racing opponents (from ReplayFrame if playing back, else live RaceManager)
-            if (replayFrame != null) {
-                for ((idx, pose) in replayFrame.aiPoses.withIndex()) {
-                    val aiDef = raceManager.aiRacers.getOrNull(idx)
-                    if (mLocTint >= 0) GLES20.glUniform3f(mLocTint, (aiDef?.bodyR ?: 1f) * 1.6f, (aiDef?.bodyG ?: 0.3f) * 1.6f, (aiDef?.bodyB ?: 0.3f) * 1.6f)
+            // Render full opponent vehicles, not the generic traffic placeholder.
+            // The same body/wheel meshes are used for the player so rivals read as cars
+            // at racing distance and visibly separate from ambient traffic.
+            fun drawOpponent(x: Float, y: Float, z: Float, yaw: Float, wheelSpin: Float, r: Float, g: Float, b: Float) {
+                val opponentBody = carBodyGpu
+                if (opponentBody == null) {
+                    if (mLocTint >= 0) GLES20.glUniform3f(mLocTint, r * 1.6f, g * 1.6f, b * 1.6f)
                     Matrix.setIdentityM(modelM, 0)
-                    Matrix.translateM(modelM, 0, pose.x, pose.y, pose.z)
-                    Matrix.rotateM(modelM, 0, Math.toDegrees(pose.yaw.toDouble()).toFloat(), 0f, 1f, 0f)
+                    Matrix.translateM(modelM, 0, x, y, z)
+                    Matrix.rotateM(modelM, 0, Math.toDegrees(yaw.toDouble()).toFloat(), 0f, 1f, 0f)
                     Matrix.scaleM(modelM, 0, 1.06f, 0.94f, 1.06f)
                     drawMesh(tm, modelM, activeVp)
+                    return
                 }
-                if (mLocTint >= 0) GLES20.glUniform3f(mLocTint, 1f, 1f, 1f)
-            } else if (raceManager.raceActive) {
-                for (ai in raceManager.aiRacers) {
-                    if (mLocTint >= 0) GLES20.glUniform3f(mLocTint, ai.bodyR * 1.6f, ai.bodyG * 1.6f, ai.bodyB * 1.6f)
-                    Matrix.setIdentityM(modelM, 0)
-                    Matrix.translateM(modelM, 0, ai.x, ai.y, ai.z)
-                    Matrix.rotateM(modelM, 0, Math.toDegrees(ai.yaw.toDouble()).toFloat(), 0f, 1f, 0f)
-                    Matrix.scaleM(modelM, 0, 1.06f, 0.94f, 1.06f)
-                    drawMesh(tm, modelM, activeVp)
+                if (mLocTint >= 0) GLES20.glUniform3f(mLocTint, r * 1.6f, g * 1.6f, b * 1.6f)
+                Matrix.setIdentityM(modelM, 0)
+                Matrix.translateM(modelM, 0, x, y, z)
+                Matrix.rotateM(modelM, 0, Math.toDegrees(yaw.toDouble()).toFloat(), 0f, 1f, 0f)
+                Matrix.scaleM(modelM, 0, 1.04f, 0.96f, 1.04f)
+                drawMesh(opponentBody, modelM, activeVp)
+
+                wheelGpu?.let { wm ->
+                    if (mLocTint >= 0) GLES20.glUniform3f(mLocTint, 0.22f, 0.24f, 0.28f)
+                    val wheelConfigs = arrayOf(
+                        floatArrayOf(-0.88f, 0.35f, 1.36f, 1f),
+                        floatArrayOf(0.88f, 0.35f, 1.36f, 1f),
+                        floatArrayOf(-0.90f, 0.36f, -1.34f, 0f),
+                        floatArrayOf(0.90f, 0.36f, -1.34f, 0f),
+                    )
+                    val spinDeg = Math.toDegrees(wheelSpin.toDouble()).toFloat()
+                    for (wc in wheelConfigs) {
+                        System.arraycopy(modelM, 0, tmpM, 0, 16)
+                        Matrix.translateM(tmpM, 0, wc[0], wc[1], wc[2])
+                        if (wc[3] > 0.5f) Matrix.rotateM(tmpM, 0, 0f, 0f, 1f, 0f)
+                        Matrix.rotateM(tmpM, 0, spinDeg, 1f, 0f, 0f)
+                        drawMesh(wm, tmpM, activeVp)
+                    }
                 }
                 if (mLocTint >= 0) GLES20.glUniform3f(mLocTint, 1f, 1f, 1f)
             }
+
+            if (replayFrame != null) {
+                for ((idx, pose) in replayFrame.aiPoses.withIndex()) {
+                    val aiDef = raceManager.aiRacers.getOrNull(idx)
+                    drawOpponent(
+                        pose.x, pose.y, pose.z, pose.yaw, aiDef?.wheelSpin ?: 0f,
+                        aiDef?.bodyR ?: 0.9f, aiDef?.bodyG ?: 0.22f, aiDef?.bodyB ?: 0.28f,
+                    )
+                }
+            } else if (raceManager.raceActive) {
+                for (ai in raceManager.aiRacers) {
+                    drawOpponent(ai.x, ai.y, ai.z, ai.yaw, ai.wheelSpin, ai.bodyR, ai.bodyG, ai.bodyB)
+                }
+            }
+            if (mLocTint >= 0) GLES20.glUniform3f(mLocTint, 1f, 1f, 1f)
         }
 
         // Render active glowing checkpoint / finish-line arch
@@ -2840,7 +2872,8 @@ class CityRenderer(
                         float hlB = (cLat + 0.68) / spread;
                         float hl = exp(-(hlA * hlA)) + exp(-(hlB * hlB));
                         float fall = (1.0 - smoothstep(2.0, 42.0, cFwd)) * (1.0 - smoothstep(0.0, coneW * 2.2, abs(cLat)));
-                        col += vec3(0.36, 0.52, 0.74) * hl * fall * (0.58 + wetness * 0.42 + uRain * 0.24);
+                        // Neutral-white headlamp spill; lower intensity prevents blue/purple side wash.
+                        col += vec3(0.66, 0.70, 0.76) * hl * fall * (0.34 + wetness * 0.28 + uRain * 0.12);
                     }
 
                     if (cFwd < -1.2 && cFwd > -24.0) {
