@@ -2872,7 +2872,8 @@ class CityRenderer(
                         float hlB = (cLat + 0.68) / spread;
                         float hl = exp(-(hlA * hlA)) + exp(-(hlB * hlB));
                         float fall = (1.0 - smoothstep(2.0, 42.0, cFwd)) * (1.0 - smoothstep(0.0, coneW * 2.2, abs(cLat)));
-                        col += vec3(0.36, 0.52, 0.74) * hl * fall * (0.58 + wetness * 0.42 + uRain * 0.24);
+                        // Neutral-white headlamp spill; lower intensity prevents blue/purple side wash.
+                        col += vec3(0.66, 0.70, 0.76) * hl * fall * (0.34 + wetness * 0.28 + uRain * 0.12);
                     }
 
                     if (cFwd < -1.2 && cFwd > -24.0) {

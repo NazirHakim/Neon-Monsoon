@@ -5,6 +5,7 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import kotlin.math.PI
 import kotlin.math.sin
+import kotlin.math.pow
 import kotlin.math.tanh
 import kotlin.random.Random
 
@@ -40,12 +41,14 @@ class SynthAudioEngine {
     class DspState(val sampleRate: Int = 22050) {
         var phase1 = 0.0
         var phase2 = 0.0
+        var phase3 = 0.0
         var humPhase1 = 0.0
         var humPhase2 = 0.0
         var rainLp = 0.0
         var skidLp = 0.0
         var trafficLp = 0.0
         var trafficHp = 0.0
+        var impactLp = 0.0
         val rng = Random(7)
     }
 
@@ -104,11 +107,13 @@ class SynthAudioEngine {
         val tw = trafficProx.coerceIn(0f, 1f).toDouble()
         var imp = impact.coerceIn(0f, 1f).toDouble()
 
-        // Engine rises continuously with BOTH speed and gear RPM so acceleration climbs cleanly!
-        val engineBaseHz = (46.0 + r * 112.0 + sp * 96.0 + nOn * 42.0) * pitchMult.toDouble()
+        // Car engine model: lower firing fundamental with layered exhaust harmonics.
+        // Avoid the harsh saw-wave timbre that made the old synthesizer resemble a small bike.
+        val engineBaseHz = (27.0 + r * 78.0 + sp * 34.0 + nOn * 18.0) * pitchMult.toDouble()
         val step1 = engineBaseHz * invSr
-        val step2 = engineBaseHz * 1.995 * invSr
-        val engGain = if (inMenu) 0.055 else (0.14 + th * 0.22 + r * 0.16)
+        val step2 = engineBaseHz * 2.0 * invSr
+        val step3 = engineBaseHz * 3.0 * invSr
+        val engGain = if (inMenu) 0.045 else (0.16 + th * 0.20 + r * 0.14)
 
         // Low distant neon city hum (55 Hz fundamental + 82.5 Hz fifth harmonic)
         val humStep1 = 55.0 * invSr
@@ -120,10 +125,13 @@ class SynthAudioEngine {
         for (i in out.indices) {
             state.phase1 = (state.phase1 + step1) % 1.0
             state.phase2 = (state.phase2 + step2) % 1.0
-            val saw1 = state.phase1 * 2.0 - 1.0
-            val tri2 = if (state.phase2 < 0.5) state.phase2 * 4.0 - 1.0 else 3.0 - state.phase2 * 4.0
-            val sub = sin(state.phase1 * 2.0 * PI)
-            val engine = (saw1 * 0.24 + tri2 * 0.14 + sub * 0.36) * engGain
+            state.phase3 = (state.phase3 + step3) % 1.0
+            val fundamental = sin(state.phase1 * 2.0 * PI)
+            val exhaustSecond = sin(state.phase2 * 2.0 * PI + 0.16)
+            val exhaustThird = sin(state.phase3 * 2.0 * PI + 0.31)
+            // Slightly asymmetric firing pulses add exhaust character without a buzzy saw.
+            val firing = (sin(state.phase1 * 4.0 * PI).coerceAtLeast(0.0)).pow(2.0)
+            val engine = (fundamental * 0.56 + exhaustSecond * 0.23 + exhaustThird * 0.10 + firing * 0.11) * engGain
 
             // Subtle breathing low city hum
             state.humPhase1 = (state.humPhase1 + humStep1) % 1.0
@@ -151,11 +159,15 @@ class SynthAudioEngine {
             // Nitro jet whoosh
             val nitroSfx = white * nOn * 0.12
 
-            // Wall scrape low thud
-            val thud = sin(state.phase1 * PI) * imp * 0.52
-            imp *= 0.992
+            // Crash transient: low chassis thump + short broadband metal crunch + brief ringing.
+            state.impactLp += (white - state.impactLp) * 0.035
+            val impactMetal = (white - state.impactLp) * imp * 0.78
+            val impactThump = sin(state.phase1 * 2.0 * PI * 0.42) * imp * 0.62
+            val impactRing = sin(state.phase2 * 2.0 * PI * 1.7) * imp * 0.16
+            val thud = impactThump + impactMetal + impactRing
+            imp *= 0.986
 
-            val mix = tanh((engine + cityHum + rainSfx + tireNoise + trafficSfx + nitroSfx + thud) * 1.25)
+            val mix = tanh((engine + cityHum + rainSfx + tireNoise + trafficSfx + nitroSfx + thud) * 1.18)
             out[i] = (mix * 16500.0).toInt().coerceIn(-32767, 32767).toShort()
         }
     }
