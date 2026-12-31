@@ -69,10 +69,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import com.example.R
 import com.example.game.CityLayout
 import com.example.game.GraphicsQuality
 import com.example.game.HudSnapshot
+import com.example.game.RaceResultRecord
+import com.example.game.ReplayCamera
 import com.example.ui.theme.DeepIndigo
 import com.example.ui.theme.GlassBorder
 import com.example.ui.theme.GlassPanel
@@ -111,13 +115,114 @@ fun GameHud(
     touchState: TouchDriveState,
     onTouchControl: (TouchControl, Boolean) -> Unit,
     onCycleCamera: () -> Unit,
+    onCycleTimeOfDay: () -> Unit,
     onToggleGraphics: () -> Unit,
     onToggleTour: () -> Unit,
     onOpenMenu: () -> Unit,
     onResetCar: () -> Unit,
+    onRestartRace: () -> Unit,
+    onStartReplay: () -> Unit,
+    onStopReplay: () -> Unit,
+    onSelectReplayCamera: (ReplayCamera) -> Unit,
     onToggleMute: () -> Unit,
     onToggleKeysDialog: (Boolean) -> Unit,
 ) {
+    // ── REPLAY PLAYBACK MODE: clean camera bar + progress + exit ──
+    if (hud.replayActive) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(12.dp),
+        ) {
+            Surface(
+                color = NeonCrimson.copy(alpha = 0.25f),
+                shape = RoundedCornerShape(999.dp),
+                border = BorderStroke(1.dp, NeonCrimson),
+                modifier = Modifier.align(Alignment.TopStart),
+            ) {
+                Text(
+                    text = "● REPLAY • ${hud.speedKmh} KM/H",
+                    color = TextPrimary,
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+
+            Surface(
+                color = GlassPanel,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, GlassBorder),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 4.dp),
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(260.dp)
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(Color(0xFF1A2540)),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(hud.replayProgress.coerceIn(0f, 1f))
+                                .background(NeonCyan),
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        for (rc in ReplayCamera.entries) {
+                            val selected = rc == hud.replayCamera
+                            Surface(
+                                onClick = { onSelectReplayCamera(rc) },
+                                color = if (selected) NeonCyan.copy(alpha = 0.30f) else Color.Transparent,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, if (selected) NeonCyan else GlassBorder),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("replay_cam_${rc.name.lowercase()}"),
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 9.dp),
+                                ) {
+                                    Text(
+                                        text = rc.label,
+                                        color = if (selected) NeonIce else TextSecondary,
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp,
+                                    )
+                                }
+                            }
+                        }
+                        Button(
+                            onClick = onStopReplay,
+                            colors = ButtonDefaults.buttonColors(containerColor = NeonCrimson, contentColor = TextPrimary),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("replay_exit_button"),
+                        ) {
+                            Text("EXIT", fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
     // Clean cinema mode for clip recording: hide pedals, dials & score clutter
     if (hud.tourActive) {
         Box(
@@ -210,17 +315,46 @@ fun GameHud(
                 )
             }
 
-            // TOP-CENTER: Drift Score card + live drift combo indicator
+            // TOP-CENTER: Race telemetry when racing, or Drift Score card in Free Roam
             Column(
                 modifier = Modifier.padding(horizontal = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                DriftScoreCard(
-                    totalScore = hud.totalDriftScore,
-                    bestScore = hud.bestDriftScore,
-                    compact = compact,
-                )
+                if (hud.raceActive) {
+                    RaceStatusCard(
+                        position = hud.racePosition,
+                        totalRacers = hud.raceTotalRacers,
+                        lap = hud.raceLap,
+                        totalLaps = hud.raceTotalLaps,
+                        checkpoint = hud.raceCheckpoint,
+                        totalCheckpoints = hud.raceTotalCheckpoints,
+                        timerSec = hud.raceTimerSec,
+                        compact = compact,
+                    )
+                } else {
+                    DriftScoreCard(
+                        totalScore = hud.totalDriftScore,
+                        bestScore = hud.bestDriftScore,
+                        compact = compact,
+                    )
+                }
+                AnimatedVisibility(visible = hud.slowMoActive) {
+                    Surface(
+                        color = NeonAmber.copy(alpha = 0.28f),
+                        border = BorderStroke(1.2.dp, NeonAmber),
+                        shape = RoundedCornerShape(999.dp),
+                    ) {
+                        Text(
+                            text = "SLOW-MO IMPACT",
+                            color = NeonAmber,
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                        )
+                    }
+                }
                 AnimatedVisibility(
                     visible = hud.isDrifting || hud.liveDriftPoints > 0,
                     enter = fadeIn() + scaleIn(initialScale = 0.85f),
@@ -256,83 +390,54 @@ fun GameHud(
                 }
             }
 
-            // TOP-RIGHT: Camera, Movie Tour, Menu, Graphics, Keys, Reset, Mute (all >= 48.dp touch target)
-            if (compact) {
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CameraCycleChip(
-                            cameraLabel = hud.cameraView.label,
-                            compact = true,
-                            onClick = onCycleCamera,
-                        )
-                        HudIconButton(
-                            onClick = onToggleTour,
-                            painter = painterResource(R.drawable.ic_movie),
-                            contentDesc = "Movie Tour (T)",
-                            tint = NeonMagenta,
-                            tag = "tour_button",
-                        )
-                        HudIconButton(
-                            onClick = onOpenMenu,
-                            icon = Icons.Rounded.Home,
-                            contentDesc = "Start Menu",
-                            tint = NeonIce,
-                            tag = "menu_button",
-                        )
-                    }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        GraphicsToggleChip(
-                            quality = hud.graphicsQuality,
-                            compact = true,
-                            onClick = onToggleGraphics,
-                        )
-                        HudIconButton(
-                            onClick = { onToggleKeysDialog(true) },
-                            painter = painterResource(R.drawable.ic_keyboard),
-                            contentDesc = stringResource(R.string.action_keys),
-                            tint = NeonIce,
-                            tag = "keys_button",
-                        )
-                        HudIconButton(
-                            onClick = onResetCar,
-                            painter = painterResource(R.drawable.ic_restart_alt),
-                            contentDesc = stringResource(R.string.action_reset),
-                            tint = NeonAmber,
-                            tag = "reset_button",
-                        )
-                        HudIconButton(
-                            onClick = onToggleMute,
-                            painter = painterResource(if (isMuted) R.drawable.ic_volume_off else R.drawable.ic_volume_up),
-                            contentDesc = if (isMuted) stringResource(R.string.action_unmute) else stringResource(R.string.action_mute),
-                            tint = if (isMuted) NeonCrimson else NeonCyan,
-                            tag = "mute_button",
-                        )
-                    }
-                }
-            } else {
+            // TOP-RIGHT: Day/Night, Camera, Replay, Tour, Menu, Graphics, Reset, Mute (all >= 48.dp)
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    GraphicsToggleChip(
-                        quality = hud.graphicsQuality,
-                        compact = false,
-                        onClick = onToggleGraphics,
-                    )
+                    Surface(
+                        onClick = onCycleTimeOfDay,
+                        color = GlassPanel,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, NeonAmber.copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("hud_time_button"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+                            Text(
+                                text = hud.timeOfDay.label,
+                                color = NeonAmber,
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 9.sp,
+                            )
+                        }
+                    }
                     CameraCycleChip(
                         cameraLabel = hud.cameraView.label,
-                        compact = false,
+                        compact = compact,
                         onClick = onCycleCamera,
                     )
+                    if (hud.replayAvailable) {
+                        Surface(
+                            onClick = onStartReplay,
+                            color = GlassPanel,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.65f)),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("hud_replay_button"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+                                Text("RPL", color = NeonCyan, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                            }
+                        }
+                    }
                     HudIconButton(
                         onClick = onToggleTour,
                         painter = painterResource(R.drawable.ic_movie),
@@ -343,9 +448,19 @@ fun GameHud(
                     HudIconButton(
                         onClick = onOpenMenu,
                         icon = Icons.Rounded.Home,
-                        contentDesc = "Start Menu",
+                        contentDesc = "Garage Menu",
                         tint = NeonIce,
                         tag = "menu_button",
+                    )
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    GraphicsToggleChip(
+                        quality = hud.graphicsQuality,
+                        compact = compact,
+                        onClick = onToggleGraphics,
                     )
                     HudIconButton(
                         onClick = { onToggleKeysDialog(true) },
@@ -355,7 +470,7 @@ fun GameHud(
                         tag = "keys_button",
                     )
                     HudIconButton(
-                        onClick = onResetCar,
+                        onClick = if (hud.raceActive) onRestartRace else onResetCar,
                         painter = painterResource(R.drawable.ic_restart_alt),
                         contentDesc = stringResource(R.string.action_reset),
                         tint = NeonAmber,
@@ -368,6 +483,31 @@ fun GameHud(
                         tint = if (isMuted) NeonCrimson else NeonCyan,
                         tag = "mute_button",
                     )
+                }
+            }
+        }
+
+        // CENTER RACE COUNTDOWN (3 / 2 / 1)
+        if (hud.raceActive && hud.raceCountdownSec > 0) {
+            Box(
+                modifier = Modifier.align(Alignment.Center),
+                contentAlignment = Alignment.Center,
+            ) {
+                Surface(
+                    color = Color(0xCC060A18),
+                    shape = CircleShape,
+                    border = BorderStroke(3.dp, NeonAmber),
+                    modifier = Modifier.size(116.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "${hud.raceCountdownSec}",
+                            color = NeonAmber,
+                            fontFamily = SpaceGroteskFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 54.sp,
+                        )
+                    }
                 }
             }
         }
@@ -414,11 +554,11 @@ fun GameHud(
             }
         }
 
-        // BOTTOM-CENTER: Circular Speed Dial + Gear + Nitro Gauge
+        // BOTTOM-CENTER: Circular Speed Dial + Gear + Nitro Gauge + Damage bar
         Column(
             modifier = Modifier.align(Alignment.BottomCenter),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             SpeedDialGauge(
                 speedKmh = hud.speedKmh,
@@ -430,6 +570,22 @@ fun GameHud(
                 compact = compact,
             )
             NitroBar(nitroNorm = hud.nitroNorm, barWidth = nitroWidth)
+            if (hud.damageNorm > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .width(nitroWidth)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(Color(0xFF1A2540)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth((1f - hud.damageNorm).coerceIn(0f, 1f))
+                            .background(if (hud.damageNorm > 0.55f) NeonCrimson else NeonAmber),
+                    )
+                }
+            }
         }
 
         // BOTTOM-RIGHT: Multi-touch DRIFT / NITRO + BRAKE / GAS pedals
@@ -488,44 +644,39 @@ fun GameHud(
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)) {
-                HoldPadButton(
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                PedalButton(
                     label = "BRAKE",
                     active = touchState.brake,
                     accentColor = NeonCrimson,
-                    width = padSize,
-                    height = padSize,
+                    width = if (compact) 68.dp else 76.dp,
+                    height = if (compact) 74.dp else 84.dp,
                     testTag = "brake_button",
                     onHoldChange = { held -> onTouchControl(TouchControl.BRAKE, held) },
-                ) {
-                    Text(
-                        text = "BRAKE",
-                        color = if (touchState.brake) VoidNight else NeonCrimson,
-                        fontFamily = JetBrainsMonoFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = if (compact) 10.sp else 11.sp,
-                    )
-                }
-                HoldPadButton(
+                )
+                PedalButton(
                     label = "GAS",
                     active = touchState.gas,
                     accentColor = NeonEmerald,
-                    width = gasWidth,
-                    height = padSize,
+                    width = if (compact) 68.dp else 76.dp,
+                    height = if (compact) 114.dp else 128.dp,
                     testTag = "gas_button",
                     onHoldChange = { held -> onTouchControl(TouchControl.GAS, held) },
-                ) {
-                    Text(
-                        text = "GAS",
-                        color = if (touchState.gas) VoidNight else NeonEmerald,
-                        fontFamily = JetBrainsMonoFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = if (compact) 12.sp else 13.sp,
-                        letterSpacing = 1.sp,
-                    )
-                }
+                )
             }
         }
+    }
+
+    if (hud.raceFinished && hud.raceResult != null) {
+        RaceResultsDialog(
+            result = hud.raceResult,
+            onReplay = onStartReplay,
+            onRestart = onRestartRace,
+            onGarage = onOpenMenu,
+        )
     }
 
     if (showKeysDialog) {
@@ -690,6 +841,206 @@ private fun HoldPadButton(
             },
     ) {
         content()
+    }
+}
+
+/** Realistic machined metal accelerator / brake pedal with multi-touch press feedback & anti-stuck release. */
+@Composable
+private fun PedalButton(
+    label: String,
+    active: Boolean,
+    accentColor: Color,
+    width: Dp,
+    height: Dp,
+    testTag: String,
+    onHoldChange: (Boolean) -> Unit,
+) {
+    val currentOnHold by rememberUpdatedState(onHoldChange)
+    val bgTop = if (active) accentColor.copy(alpha = 0.90f) else Color(0xCC242D42)
+    val bgBot = if (active) accentColor.copy(alpha = 0.65f) else Color(0xE00C1222)
+    val grooveColor = if (active) VoidNight.copy(alpha = 0.35f) else accentColor.copy(alpha = 0.48f)
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .width(width)
+            .height(height)
+            .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 10.dp, bottomEnd = 10.dp))
+            .background(Brush.verticalGradient(listOf(bgTop, bgBot)))
+            .border(
+                width = if (active) 2.2.dp else 1.4.dp,
+                color = if (active) accentColor else accentColor.copy(alpha = 0.65f),
+                shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 10.dp, bottomEnd = 10.dp),
+            )
+            .semantics { contentDescription = "$label Pedal" }
+            .testTag(testTag)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    currentOnHold(true)
+                    try {
+                        waitForUpOrCancellation()
+                    } finally {
+                        currentOnHold(false)
+                    }
+                }
+            },
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceEvenly,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+        ) {
+            repeat(if (height > 100.dp) 4 else 2) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(grooveColor),
+                )
+            }
+            Text(
+                text = label,
+                color = if (active) VoidNight else accentColor,
+                fontFamily = JetBrainsMonoFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp,
+                letterSpacing = 0.8.sp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RaceStatusCard(
+    position: Int,
+    totalRacers: Int,
+    lap: Int,
+    totalLaps: Int,
+    checkpoint: Int,
+    totalCheckpoints: Int,
+    timerSec: Float,
+    compact: Boolean,
+) {
+    val mins = (timerSec / 60f).toInt()
+    val secs = timerSec - mins * 60f
+    val formatted = "%d:%04.1f".format(mins, secs)
+    Surface(
+        color = GlassPanel,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.2.dp, NeonAmber.copy(alpha = 0.65f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = if (compact) 10.dp else 14.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 9.dp else 14.dp),
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("POS", color = TextSecondary, fontFamily = JetBrainsMonoFamily, fontSize = 8.sp)
+                Text("$position/$totalRacers", color = NeonAmber, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold, fontSize = if (compact) 13.sp else 16.sp)
+            }
+            Box(Modifier.width(1.dp).height(20.dp).background(GlassBorder))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("LAP", color = TextSecondary, fontFamily = JetBrainsMonoFamily, fontSize = 8.sp)
+                Text("$lap/$totalLaps", color = NeonIce, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold, fontSize = if (compact) 13.sp else 16.sp)
+            }
+            Box(Modifier.width(1.dp).height(20.dp).background(GlassBorder))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("TIME • CP $checkpoint/$totalCheckpoints", color = TextSecondary, fontFamily = JetBrainsMonoFamily, fontSize = 8.sp)
+                Text(formatted, color = NeonCyan, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold, fontSize = if (compact) 13.sp else 15.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RaceResultsDialog(
+    result: RaceResultRecord,
+    onReplay: () -> Unit,
+    onRestart: () -> Unit,
+    onGarage: () -> Unit,
+) {
+    Dialog(onDismissRequest = onGarage) {
+        Surface(
+            color = DeepIndigo.copy(alpha = 0.96f),
+            shape = RoundedCornerShape(20.dp),
+            border = BorderStroke(1.5.dp, if (result.position == 1) NeonAmber else NeonCyan),
+            modifier = Modifier
+                .widthIn(max = 390.dp)
+                .fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = if (result.position == 1) "VICTORY • P1!" else "FINISH • P${result.position} / ${result.totalRacers}",
+                    color = if (result.position == 1) NeonAmber else NeonCyan,
+                    fontFamily = SpaceGroteskFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 22.sp,
+                )
+                Text(
+                    text = "${result.location.displayName.uppercase()} • ${result.mode.label}",
+                    color = TextSecondary,
+                    fontFamily = JetBrainsMonoFamily,
+                    fontSize = 10.sp,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("TIME", color = TextSecondary, fontFamily = JetBrainsMonoFamily, fontSize = 9.sp)
+                        Text("%.2fs".format(result.totalTimeSec), color = TextPrimary, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("BEST LAP", color = TextSecondary, fontFamily = JetBrainsMonoFamily, fontSize = 9.sp)
+                        Text("%.2fs".format(result.bestLapSec), color = NeonIce, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("REWARD", color = TextSecondary, fontFamily = JetBrainsMonoFamily, fontSize = 9.sp)
+                        Text("+${result.creditsEarned} CR", color = NeonEmerald, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    }
+                }
+                Text(
+                    text = "+${result.xpEarned} XP • ${result.carName}",
+                    color = NeonAmber,
+                    fontFamily = JetBrainsMonoFamily,
+                    fontSize = 11.sp,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Button(
+                        onClick = onReplay,
+                        colors = ButtonDefaults.buttonColors(containerColor = NeonMagenta, contentColor = TextPrimary),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("result_replay_button"),
+                    ) {
+                        Text("REPLAY", fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                    }
+                    Button(
+                        onClick = onRestart,
+                        colors = ButtonDefaults.buttonColors(containerColor = NeonCyan, contentColor = VoidNight),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("result_restart_button"),
+                    ) {
+                        Text("RACE", fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                    }
+                    Button(
+                        onClick = onGarage,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF26334D), contentColor = TextPrimary),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("result_garage_button"),
+                    ) {
+                        Text("GARAGE", fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1185,10 +1536,14 @@ private fun MinimapRadar(hud: HudSnapshot, size: Dp) {
                 drawCircle(color = NeonCyan.copy(alpha = 0.45f), radius = 6.dp.toPx(), center = wf)
                 drawCircle(color = NeonIce, radius = 2.6.dp.toPx(), center = wf)
 
-                // Nearby traffic blips
+                // Nearby traffic & AI racer blips
                 for (blip in hud.trafficBlips) {
                     val pt = worldToMap(blip.x, blip.z)
-                    drawCircle(color = NeonAmber.copy(alpha = 0.9f), radius = 2.dp.toPx(), center = pt)
+                    if (blip.isRacer) {
+                        drawCircle(color = NeonCrimson, radius = 3.6.dp.toPx(), center = pt)
+                    } else {
+                        drawCircle(color = NeonAmber.copy(alpha = 0.85f), radius = 2.dp.toPx(), center = pt)
+                    }
                 }
 
                 // Subtle radar ring
@@ -1259,9 +1614,11 @@ private fun KeysHelpDialog(onDismiss: () -> Unit) {
                 KeyRow("SHIFT", "Nitro Boost")
                 KeyRow("C", "Switch Camera (Behind / Hood / Inside / Movie)")
                 KeyRow("T", "Toggle Slow Movie Tour of the City")
-                KeyRow("G", "Toggle ULTRA / CLASSIC Graphics")
-                KeyRow("ESC", "Start Menu (Pick Car / Weather)")
-                KeyRow("R", "Reset Car to Boulevard")
+                KeyRow("N", "Toggle Day / Night / Auto Lighting")
+                KeyRow("P", "Open Replay Mode (5 Cameras)")
+                KeyRow("G", "Cycle Graphics (LOW / MED / HIGH / ULTRA)")
+                KeyRow("ESC", "Garage Menu (Cars / Upgrades / Modes)")
+                KeyRow("R", "Reset Car / Restart Race")
                 KeyRow("M", "Mute / Unmute Synth Audio")
                 KeyRow("H", "Show / Hide This Key Guide")
             }

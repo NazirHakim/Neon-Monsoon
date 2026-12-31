@@ -99,7 +99,10 @@ class Pedestrian(
  * - Elevation following across the arched cable-stayed Neon Bay Bridge
  * - Sliding AABB wall collisions (never snags corners!) + drift combo banking
  */
-class PhysicsEngine(private val onImpact: (Float) -> Unit = {}) {
+class PhysicsEngine(
+    private val onImpact: (Float) -> Unit = {},
+    private val onCollisionSpark: (Float, Float, Float, Float) -> Unit = { _, _, _, _ -> },
+) {
     companion object {
         const val FIXED_DT = 1f / 120f
         const val MASS = 1420f
@@ -131,8 +134,16 @@ class PhysicsEngine(private val onImpact: (Float) -> Unit = {}) {
     var driftAngleDeg = 0
     var nitroActive = false
 
-    // Active car spec (controls speed, acceleration, grip & engine voice)
+    // Active car spec & garage upgrades
     @Volatile var activeCar: CarSpec = CarSpec.KAZE_GTX
+    @Volatile var activeUpgrades: CarUpgrades = CarUpgrades()
+
+    // Cosmetic damage & cinematic impact slow-motion (never alters RaceManager realDt!)
+    var damageNorm = 0f
+    var slowMoTimer = 0f
+    var slowMoScale = 1f
+    var lastImpactStrength = 0f
+    private var collisionCooldown = 0f
 
     // Passing traffic audio cues (Doppler whoosh when cars zip past)
     var trafficWhoosh = 0f
@@ -193,6 +204,11 @@ class PhysicsEngine(private val onImpact: (Float) -> Unit = {}) {
         shakeAmount = 0f
         accumulator = 0f
         nitroNorm = 1f
+        damageNorm = 0f
+        slowMoTimer = 0f
+        slowMoScale = 1f
+        lastImpactStrength = 0f
+        collisionCooldown = 0f
         trafficWhoosh = 0f
         trafficDopplerShift = 0f
     }
@@ -275,13 +291,43 @@ class PhysicsEngine(private val onImpact: (Float) -> Unit = {}) {
         }
     }
 
-    /** Advance physics with fixed 120 Hz sub-stepping for rock-solid handling feel. */
-    fun update(rawDt: Float, input: CarInput) {
-        val clamped = rawDt.coerceIn(0f, 0.05f)
-        accumulator += clamped
+    /** Advance physics with fixed 120 Hz sub-stepping; slow-mo scales only physics time, never RaceManager. */
+    fun update(rawDt: Float, input: CarInput) = update(rawDt, input, launchLocked = false, aiRacers = emptyList())
+
+    fun update(
+        rawDt: Float,
+        input: CarInput,
+        launchLocked: Boolean,
+        aiRacers: List<AiRacer>,
+    ) {
+        val realClamped = rawDt.coerceIn(0f, 0.05f)
+        // Step slow-motion envelope on real time so it always smoothly recovers
+        if (slowMoTimer > 0f) {
+            slowMoTimer = max(0f, slowMoTimer - realClamped)
+            val targetScale = if (slowMoTimer > 0.35f) 0.28f else 0.28f + (1f - 0.28f) * ((0.35f - slowMoTimer) / 0.35f)
+            slowMoScale += (targetScale - slowMoScale) * min(1f, 12f * realClamped)
+        } else {
+            slowMoScale += (1f - slowMoScale) * min(1f, 6f * realClamped)
+            if (slowMoScale > 0.995f) slowMoScale = 1f
+        }
+        if (collisionCooldown > 0f) collisionCooldown = max(0f, collisionCooldown - realClamped)
+        lastImpactStrength *= (1f - min(1f, 4f * realClamped))
+
+        val simDt = realClamped * slowMoScale
+        accumulator += simDt
         var steps = 0
+        val effectiveInput = if (launchLocked) {
+            CarInput().apply {
+                throttle = 0f
+                brake = 1f
+                steer = input.steer
+                handbrake = true
+                nitro = false
+            }
+        } else input
+
         while (accumulator >= FIXED_DT && steps < 10) {
-            stepCar(FIXED_DT, input)
+            stepCar(FIXED_DT, effectiveInput, launchLocked, aiRacers)
             for (i in traffic.indices) traffic[i].step(FIXED_DT)
             for (i in pedestrians.indices) pedestrians[i].step(FIXED_DT)
             accumulator -= FIXED_DT
@@ -316,7 +362,7 @@ class PhysicsEngine(private val onImpact: (Float) -> Unit = {}) {
         trafficDopplerShift = bestDoppler
     }
 
-    private fun stepCar(dt: Float, input: CarInput) {
+    private fun stepCar(dt: Float, input: CarInput, launchLocked: Boolean = false, aiRacers: List<AiRacer> = emptyList()) {
         val fwdX = sin(heading)
         val fwdZ = cos(heading)
         // True right-handed Y-up screen-right vector: fwd x up = (-cos(heading), 0, sin(heading))
@@ -336,29 +382,31 @@ class PhysicsEngine(private val onImpact: (Float) -> Unit = {}) {
         val steerRate = if (abs(targetSteer) > abs(steerVisual)) 5.8f else 8.2f
         steerVisual += (targetSteer - steerVisual) * min(1f, steerRate * dt)
 
-        // Engine torque & 6-speed automatic gearbox tuned per selected CarSpec
+        // Engine torque & 6-speed automatic gearbox tuned per CarSpec + garage upgrades
         val speedKmh = absSpeed * 3.6f
         val car = activeCar
-        val topSpeedMs = car.topSpeedMs
-        nitroActive = input.nitro && nitroNorm > 0.04f && input.throttle > 0.1f
+        val upg = activeUpgrades
+        val carMass = car.massKg.coerceAtLeast(700f)
+        val topSpeedMs = car.topSpeedMs * upg.topSpeedMult()
+        nitroActive = !launchLocked && input.nitro && nitroNorm > 0.04f && input.throttle > 0.1f
         if (nitroActive) {
-            nitroNorm = max(0f, nitroNorm - 0.22f * dt)
-            shakeAmount = max(shakeAmount, 0.14f)
+            nitroNorm = max(0f, nitroNorm - 0.22f * upg.nitroDrainMult() * dt)
+            shakeAmount = max(shakeAmount, 0.16f)
         } else {
             val refill = if (isDrifting) 0.16f else 0.028f
             nitroNorm = min(1f, nitroNorm + refill * dt)
         }
 
-        val engineForce = if (input.throttle > 0.01f) {
+        val engineForce = if (!launchLocked && input.throttle > 0.01f) {
             val curve = (1.15f - 0.62f * (absSpeed / topSpeedMs)).coerceIn(0.28f, 1.15f)
-            val nitroMult = if (nitroActive) 1.72f else 1.0f
-            input.throttle * car.accelForce * curve * nitroMult
+            val nitroMult = if (nitroActive) 1.72f * upg.nitroBoostMult() else 1.0f
+            input.throttle * car.accelForce * upg.accelMult() * curve * nitroMult
         } else 0f
 
-        isBraking = input.brake > 0.05f && vFwd > 0.8f
+        isBraking = !launchLocked && input.brake > 0.05f && vFwd > 0.8f
         val brakeForce = if (input.brake > 0.01f) {
-            if (vFwd > 0.6f) -input.brake * 21500f
-            else -input.brake * 8200f // reverse gear
+            if (vFwd > 0.6f) -input.brake * 21500f * (carMass / MASS).coerceIn(0.85f, 1.45f)
+            else if (!launchLocked) -input.brake * 8200f else 0f // reverse gear
         } else 0f
 
         // Aerodynamic drag + rolling resistance (gives real heavy momentum feel)
@@ -366,8 +414,8 @@ class PhysicsEngine(private val onImpact: (Float) -> Unit = {}) {
         val rolling = -vFwd * 165f
         val netFwdForce = engineForce + brakeForce + drag + rolling
 
-        vFwd += (netFwdForce / MASS) * dt
-        vFwd = vFwd.coerceIn(-22f, if (nitroActive) topSpeedMs + 14f else topSpeedMs)
+        vFwd += (netFwdForce / carMass) * dt
+        vFwd = if (launchLocked) 0f else vFwd.coerceIn(-22f, if (nitroActive) topSpeedMs + 14f else topSpeedMs)
 
         // Determine rear tire breakaway & heavy drift slide!
         val turningHardAtSpeed = abs(steerVisual) > 0.14f && absSpeed > 15f
@@ -383,7 +431,7 @@ class PhysicsEngine(private val onImpact: (Float) -> Unit = {}) {
         }
         // Extra weight transfer kick-out on sudden brake + steer
         val trailBrakeBonus = if (isBraking && abs(steerVisual) > 0.1f) 0.72f else 1.0f
-        val effectiveGrip = baseGrip * trailBrakeBonus * car.gripScale
+        val effectiveGrip = baseGrip * trailBrakeBonus * car.gripScale * upg.gripMult()
 
         // Yaw torque from steering + natural rear tail swing during drift
         val dirSign = if (vFwd >= -0.2f) 1f else -1f
@@ -461,7 +509,7 @@ class PhysicsEngine(private val onImpact: (Float) -> Unit = {}) {
         }
 
         // Building AABB sliding collision (never snags corners!)
-        val carR = 1.65f
+        val carR = if (car.category == VehicleCategory.LUXURY_SUV) 1.85f else 1.65f
         for (i in colliders.indices) {
             val box = colliders[i]
             val closestX = posX.coerceIn(box.minX, box.maxX)
@@ -487,10 +535,16 @@ class PhysicsEngine(private val onImpact: (Float) -> Unit = {}) {
                     velZ -= nz * vn * 1.25f
                     velX *= 0.88f
                     velZ *= 0.88f
-                    if (abs(vn) > 3f) bump((abs(vn) / 30f).coerceIn(0.15f, 0.9f))
+                    if (abs(vn) > 3f) {
+                        val s = (abs(vn) / 30f).coerceIn(0.15f, 0.95f)
+                        bump(s, closestX, posY + 0.6f, closestZ)
+                    }
                 }
             }
         }
+
+        // Real vehicle-to-vehicle collisions against AI racers and ambient traffic
+        resolveVehicleCollisions(aiRacers, carR)
 
         // Follow smooth bridge arch elevation
         val targetY = CityLayout.bridgeDeckY(posX, posZ)
@@ -572,8 +626,88 @@ class PhysicsEngine(private val onImpact: (Float) -> Unit = {}) {
         shakeAmount *= (1f - 7.5f * dt).coerceIn(0f, 1f)
     }
 
-    private fun bump(strength: Float) {
-        shakeAmount = max(shakeAmount, strength * 0.35f)
-        onImpact(strength)
+    private fun resolveVehicleCollisions(aiRacers: List<AiRacer>, playerR: Float) {
+        val otherR = 1.55f
+        val minDist = playerR + otherR
+        val minDistSq = minDist * minDist
+
+        // 1. Player vs TrafficCars
+        for (i in traffic.indices) {
+            val c = traffic[i]
+            val dx = posX - c.x
+            val dz = posZ - c.z
+            val dSq = dx * dx + dz * dz
+            if (dSq >= minDistSq || dSq < 0.0001f) continue
+            val d = sqrt(dSq)
+            val nx = dx / d
+            val nz = dz / d
+            val pen = minDist - d
+            posX += nx * pen
+            posZ += nz * pen
+            val cVx = sin(c.yaw) * c.speed
+            val cVz = cos(c.yaw) * c.speed
+            val relVx = velX - cVx
+            val relVz = velZ - cVz
+            val relVn = relVx * nx + relVz * nz
+            if (relVn < 0f) {
+                val impulse = -1.32f * relVn
+                velX += nx * impulse * 0.65f
+                velZ += nz * impulse * 0.65f
+                velX *= 0.90f
+                velZ *= 0.90f
+                val strength = (abs(relVn) / 28f).coerceIn(0.18f, 1.0f)
+                bump(strength, (posX + c.x) * 0.5f, posY + 0.65f, (posZ + c.z) * 0.5f)
+            }
+        }
+
+        // 2. Player vs AI Racers (two-way separation & momentum exchange)
+        for (i in aiRacers.indices) {
+            val ai = aiRacers[i]
+            val dx = posX - ai.x
+            val dz = posZ - ai.z
+            val dSq = dx * dx + dz * dz
+            if (dSq >= minDistSq || dSq < 0.0001f) continue
+            val d = sqrt(dSq)
+            val nx = dx / d
+            val nz = dz / d
+            val pen = minDist - d
+            posX += nx * pen * 0.55f
+            posZ += nz * pen * 0.55f
+            ai.x -= nx * pen * 0.45f
+            ai.z -= nz * pen * 0.45f
+            val relVx = velX - ai.velX
+            val relVz = velZ - ai.velZ
+            val relVn = relVx * nx + relVz * nz
+            if (relVn < 0f) {
+                val j = -1.25f * relVn * 0.5f
+                velX += nx * j
+                velZ += nz * j
+                ai.velX -= nx * j
+                ai.velZ -= nz * j
+                val strength = (abs(relVn) / 26f).coerceIn(0.18f, 1.0f)
+                bump(strength, (posX + ai.x) * 0.5f, posY + 0.65f, (posZ + ai.z) * 0.5f)
+            }
+        }
+    }
+
+    private fun bump(
+        strength: Float,
+        hitX: Float = posX,
+        hitY: Float = posY + 0.6f,
+        hitZ: Float = posZ,
+    ) {
+        val clamped = strength.coerceIn(0f, 1f)
+        shakeAmount = max(shakeAmount, clamped * 0.42f)
+        if (collisionCooldown <= 0f) {
+            damageNorm = (damageNorm + clamped * 0.14f).coerceIn(0f, 1f)
+            lastImpactStrength = max(lastImpactStrength, clamped)
+            onCollisionSpark(hitX, hitY, hitZ, clamped)
+            onImpact(clamped)
+            collisionCooldown = 0.18f
+            // Heavy hits trigger crisp cinematic slow-motion (never breaks race clock!)
+            if (clamped >= 0.55f && slowMoTimer <= 0.1f) {
+                slowMoTimer = 1.05f
+            }
+        }
     }
 }

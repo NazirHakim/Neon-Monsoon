@@ -9,6 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -19,13 +20,19 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.game.CarInput
 import com.example.game.CarSpec
+import com.example.game.CarUpgrades
 import com.example.game.CityRenderer
+import com.example.game.GameMode
 import com.example.game.GraphicsQuality
 import com.example.game.HudSnapshot
 import com.example.game.LocalPrefs
 import com.example.game.PhysicsEngine
+import com.example.game.RaceResultRecord
+import com.example.game.ReplayCamera
 import com.example.game.SynthAudioEngine
+import com.example.game.TimeOfDay
 import com.example.game.WeatherMode
+import com.example.game.WorldLocation
 import com.example.ui.GameHud
 import com.example.ui.StartMenuOverlay
 import com.example.ui.TouchControl
@@ -49,7 +56,20 @@ class MainActivity : ComponentActivity() {
     private var showKeysDialog by mutableStateOf(false)
     private var inMenu by mutableStateOf(true)
     private var selectedCar by mutableStateOf(CarSpec.KAZE_GTX)
+    private var unlockedCars by mutableStateOf<Set<CarSpec>>(setOf(CarSpec.KAZE_GTX))
+    private var carUpgrades by mutableStateOf(CarUpgrades())
+    private var gameMode by mutableStateOf(GameMode.FREE_ROAM)
+    private var worldLocation by mutableStateOf(WorldLocation.DUBAI)
+    private var timeOfDay by mutableStateOf(TimeOfDay.AUTO)
     private var weatherMode by mutableStateOf(WeatherMode.DYNAMIC)
+    private var credits by mutableIntStateOf(1500)
+    private var playerLevel by mutableIntStateOf(1)
+    private var racesWon by mutableIntStateOf(0)
+    private var racesCompleted by mutableIntStateOf(0)
+
+    @Volatile private var cachedCredits = 1500
+    @Volatile private var cachedXp = 0
+    @Volatile private var cachedLevel = 1
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,14 +77,32 @@ class MainActivity : ComponentActivity() {
 
         prefs = LocalPrefs(this)
         isMuted = prefs.isMuted
-        selectedCar = prefs.savedCar
+        val savedCar = prefs.savedCar
+        selectedCar = if (prefs.isCarUnlocked(savedCar)) savedCar else CarSpec.KAZE_GTX
+        unlockedCars = CarSpec.entries.filter { prefs.isCarUnlocked(it) }.toSet()
+        carUpgrades = prefs.getUpgrades(selectedCar)
+        worldLocation = prefs.savedLocation
+        timeOfDay = prefs.savedTimeOfDay
         weatherMode = prefs.savedWeather
+        credits = prefs.credits
+        playerLevel = prefs.playerLevel()
+        racesWon = prefs.racesWon
+        racesCompleted = prefs.racesCompleted
+        cachedCredits = credits
+        cachedXp = prefs.playerXp
+        cachedLevel = playerLevel
 
         audio = SynthAudioEngine().apply { muted = isMuted }
         carInput = CarInput()
-        physics = PhysicsEngine(onImpact = { strength -> audio.triggerImpact(strength) }).apply {
+        physics = PhysicsEngine(
+            onImpact = { strength -> audio.triggerImpact(strength) },
+            onCollisionSpark = { x, y, z, strength ->
+                if (::renderer.isInitialized) renderer.spawnImpactSparks(x, y, z, strength)
+            },
+        ).apply {
             bestDriftScore = prefs.bestDriftScore
             activeCar = selectedCar
+            activeUpgrades = carUpgrades
         }
 
         val initialCamera = prefs.savedCamera
@@ -73,7 +111,13 @@ class MainActivity : ComponentActivity() {
             bestDriftScore = prefs.bestDriftScore,
             cameraView = initialCamera,
             selectedCar = selectedCar,
+            gameMode = gameMode,
+            location = worldLocation,
+            timeOfDay = timeOfDay,
             weatherMode = weatherMode,
+            credits = credits,
+            playerXp = prefs.playerXp,
+            playerLevel = playerLevel,
             graphicsQuality = initialQuality,
             ultraGraphics = initialQuality != GraphicsQuality.LOW,
         )
@@ -87,13 +131,21 @@ class MainActivity : ComponentActivity() {
                 if (snapshot.bestDriftScore > prefs.bestDriftScore) {
                     prefs.bestDriftScore = snapshot.bestDriftScore
                 }
-                hudFlow.value = snapshot
+                hudFlow.value = snapshot.copy(
+                    credits = cachedCredits,
+                    playerXp = cachedXp,
+                    playerLevel = cachedLevel,
+                )
             },
         ).apply {
             this.selectedCar = this@MainActivity.selectedCar
+            this.gameMode = this@MainActivity.gameMode
+            this.worldLocation = this@MainActivity.worldLocation
+            this.timeOfDay = this@MainActivity.timeOfDay
             this.weatherMode = this@MainActivity.weatherMode
             this.graphicsQuality = initialQuality
             this.inMenu = true
+            this.onRaceFinished = ::handleRaceFinished
             startPrebuild()
         }
 
@@ -117,20 +169,43 @@ class MainActivity : ComponentActivity() {
                     )
 
                     if (inMenu) {
+                        val isCarUnlocked = selectedCar in unlockedCars
                         StartMenuOverlay(
                             selectedCar = selectedCar,
+                            selectedCarUnlocked = isCarUnlocked,
+                            unlockedCars = unlockedCars,
+                            carUpgrades = carUpgrades,
+                            gameMode = gameMode,
+                            location = worldLocation,
+                            timeOfDay = timeOfDay,
                             weatherMode = weatherMode,
+                            credits = credits,
+                            playerLevel = playerLevel,
                             bestDriftScore = maxOf(hud.bestDriftScore, prefs.bestDriftScore),
                             isMuted = isMuted,
+                            isModeUnlocked = { mode ->
+                                when (mode) {
+                                    GameMode.FREE_ROAM, GameMode.DRAG, GameMode.OVAL, GameMode.ROAD_RACE -> true
+                                    GameMode.STREET_CIRCUIT -> racesCompleted >= 1
+                                    GameMode.FORMULA -> racesWon >= 1 || racesCompleted >= 3
+                                }
+                            },
                             onSelectCar = ::selectCar,
+                            onUnlockCar = ::unlockCar,
+                            onUpgradeStat = ::upgradeStat,
+                            onSelectMode = ::selectMode,
+                            onSelectLocation = ::selectLocation,
+                            onCycleTimeOfDay = ::cycleTimeOfDay,
                             onSelectWeather = ::selectWeather,
                             onToggleMute = ::toggleMute,
                             onStartDrive = ::startDriving,
                             onStartTour = {
                                 inMenu = false
                                 renderer.inMenu = false
+                                renderer.raceManager.exitToFreeRoam()
+                                renderer.replaySystem.stopPlayback()
                                 renderer.tourMode = true
-                                hudFlow.value = hudFlow.value.copy(tourActive = true)
+                                hudFlow.value = hudFlow.value.copy(tourActive = true, raceActive = false)
                             },
                         )
                     } else {
@@ -151,10 +226,15 @@ class MainActivity : ComponentActivity() {
                                 syncMergedInput()
                             },
                             onCycleCamera = ::cycleCamera,
+                            onCycleTimeOfDay = ::cycleTimeOfDay,
                             onToggleGraphics = ::toggleGraphics,
                             onToggleTour = ::toggleTour,
                             onOpenMenu = ::openMenu,
                             onResetCar = ::resetCar,
+                            onRestartRace = ::restartRace,
+                            onStartReplay = ::startReplay,
+                            onStopReplay = ::stopReplay,
+                            onSelectReplayCamera = ::selectReplayCamera,
                             onToggleMute = ::toggleMute,
                             onToggleKeysDialog = { showKeysDialog = it },
                         )
@@ -193,12 +273,11 @@ class MainActivity : ComponentActivity() {
                 return true
             }
             if (code == KeyEvent.KEYCODE_ESCAPE && event.repeatCount == 0) {
-                if (renderer.tourMode) {
-                    toggleTour()
-                } else if (showKeysDialog) {
-                    showKeysDialog = false
-                } else {
-                    openMenu()
+                when {
+                    renderer.replaySystem.isPlaying -> stopReplay()
+                    renderer.tourMode -> toggleTour()
+                    showKeysDialog -> showKeysDialog = false
+                    else -> openMenu()
                 }
                 return true
             }
@@ -206,7 +285,7 @@ class MainActivity : ComponentActivity() {
                 startDriving()
                 return true
             }
-            if (!inMenu && isDrivingKey(code)) {
+            if (!inMenu && !renderer.replaySystem.isPlaying && isDrivingKey(code)) {
                 if (renderer.tourMode) toggleTour()
                 heldKeys.add(code)
                 syncMergedInput()
@@ -215,7 +294,21 @@ class MainActivity : ComponentActivity() {
             if (event.repeatCount == 0) {
                 when (code) {
                     KeyEvent.KEYCODE_C -> {
-                        cycleCamera()
+                        if (renderer.replaySystem.isPlaying) {
+                            selectReplayCamera(renderer.replaySystem.cycleCamera())
+                        } else {
+                            cycleCamera()
+                        }
+                        return true
+                    }
+                    KeyEvent.KEYCODE_N -> {
+                        cycleTimeOfDay()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_P -> {
+                        if (!inMenu) {
+                            if (renderer.replaySystem.isPlaying) stopReplay() else startReplay()
+                        }
                         return true
                     }
                     KeyEvent.KEYCODE_G -> {
@@ -223,7 +316,7 @@ class MainActivity : ComponentActivity() {
                         return true
                     }
                     KeyEvent.KEYCODE_R -> {
-                        resetCar()
+                        if (renderer.raceManager.raceActive) restartRace() else resetCar()
                         return true
                     }
                     KeyEvent.KEYCODE_M -> {
@@ -286,12 +379,110 @@ class MainActivity : ComponentActivity() {
         carInput.nitro = keyNitro || touchDrive.nitro
     }
 
+    private fun handleRaceFinished(result: RaceResultRecord) {
+        runOnUiThread {
+            prefs.credits += result.creditsEarned
+            prefs.playerXp += result.xpEarned
+            prefs.racesCompleted += 1
+            if (result.position == 1) prefs.racesWon += 1
+            prefs.recordBestLap(result.mode, result.location, result.bestLapSec)
+            prefs.appendRaceHistory(result)
+
+            credits = prefs.credits
+            playerLevel = prefs.playerLevel()
+            racesWon = prefs.racesWon
+            racesCompleted = prefs.racesCompleted
+            cachedCredits = credits
+            cachedXp = prefs.playerXp
+            cachedLevel = playerLevel
+            hudFlow.value = hudFlow.value.copy(
+                credits = credits,
+                playerXp = cachedXp,
+                playerLevel = playerLevel,
+            )
+        }
+    }
+
     private fun selectCar(car: CarSpec) {
         selectedCar = car
-        prefs.savedCar = car
+        if (prefs.isCarUnlocked(car)) {
+            prefs.savedCar = car
+        }
+        val upg = prefs.getUpgrades(car)
+        carUpgrades = upg
         renderer.selectedCar = car
         physics.activeCar = car
+        physics.activeUpgrades = upg
         hudFlow.value = hudFlow.value.copy(selectedCar = car)
+    }
+
+    private fun unlockCar(car: CarSpec) {
+        if (prefs.isCarUnlocked(car)) return
+        if (prefs.credits < car.unlockCostCr) return
+        prefs.credits -= car.unlockCostCr
+        prefs.unlockCar(car)
+        prefs.savedCar = car
+        credits = prefs.credits
+        cachedCredits = credits
+        unlockedCars = CarSpec.entries.filter { prefs.isCarUnlocked(it) }.toSet()
+        selectedCar = car
+        val upg = prefs.getUpgrades(car)
+        carUpgrades = upg
+        renderer.selectedCar = car
+        physics.activeCar = car
+        physics.activeUpgrades = upg
+        hudFlow.value = hudFlow.value.copy(selectedCar = car, credits = credits)
+    }
+
+    private fun upgradeStat(stat: String) {
+        if (!prefs.isCarUnlocked(selectedCar)) return
+        val cur = prefs.getUpgrades(selectedCar)
+        val level = when (stat) {
+            "engine" -> cur.engine
+            "turbo" -> cur.turbo
+            "grip" -> cur.grip
+            "nitro" -> cur.nitro
+            else -> return
+        }
+        val cost = (level + 1) * 400
+        if (level >= 3 || prefs.credits < cost) return
+
+        val next = when (stat) {
+            "engine" -> cur.copy(engine = level + 1)
+            "turbo" -> cur.copy(turbo = level + 1)
+            "grip" -> cur.copy(grip = level + 1)
+            "nitro" -> cur.copy(nitro = level + 1)
+            else -> cur
+        }
+        prefs.credits -= cost
+        prefs.saveUpgrades(selectedCar, next)
+        credits = prefs.credits
+        cachedCredits = credits
+        carUpgrades = next
+        physics.activeUpgrades = next
+        hudFlow.value = hudFlow.value.copy(credits = credits)
+    }
+
+    private fun selectMode(mode: GameMode) {
+        if (!prefs.isModeUnlocked(mode)) return
+        gameMode = mode
+        renderer.gameMode = mode
+        hudFlow.value = hudFlow.value.copy(gameMode = mode)
+    }
+
+    private fun selectLocation(location: WorldLocation) {
+        worldLocation = location
+        prefs.savedLocation = location
+        renderer.worldLocation = location
+        hudFlow.value = hudFlow.value.copy(location = location)
+    }
+
+    private fun cycleTimeOfDay() {
+        val next = timeOfDay.next()
+        timeOfDay = next
+        prefs.savedTimeOfDay = next
+        renderer.timeOfDay = next
+        hudFlow.value = hudFlow.value.copy(timeOfDay = next)
     }
 
     private fun selectWeather(mode: WeatherMode) {
@@ -302,10 +493,34 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startDriving() {
+        if (!prefs.isCarUnlocked(selectedCar)) return
+        heldKeys.clear()
+        touchDrive = TouchDriveState()
+        carInput.clear()
+        renderer.replaySystem.stopPlayback()
+        renderer.replaySystem.clear()
+        physics.activeCar = selectedCar
+        physics.activeUpgrades = prefs.getUpgrades(selectedCar)
+        renderer.selectedCar = selectedCar
+        renderer.gameMode = gameMode
+        renderer.worldLocation = worldLocation
+
+        if (gameMode.isRace) {
+            renderer.raceManager.startRace(gameMode, worldLocation, physics)
+        } else {
+            renderer.raceManager.exitToFreeRoam()
+        }
+
         inMenu = false
         renderer.inMenu = false
         renderer.tourMode = false
-        hudFlow.value = hudFlow.value.copy(tourActive = false)
+        hudFlow.value = hudFlow.value.copy(
+            tourActive = false,
+            replayActive = false,
+            raceActive = renderer.raceManager.raceActive,
+            raceFinished = false,
+            raceResult = null,
+        )
     }
 
     private fun openMenu() {
@@ -313,10 +528,61 @@ class MainActivity : ComponentActivity() {
         touchDrive = TouchDriveState()
         carInput.clear()
         showKeysDialog = false
+        renderer.replaySystem.stopPlayback()
+        renderer.raceManager.exitToFreeRoam()
         renderer.tourMode = false
         inMenu = true
         renderer.inMenu = true
-        hudFlow.value = hudFlow.value.copy(tourActive = false)
+        hudFlow.value = hudFlow.value.copy(
+            tourActive = false,
+            replayActive = false,
+            raceActive = false,
+            raceFinished = false,
+            raceResult = null,
+        )
+    }
+
+    private fun restartRace() {
+        heldKeys.clear()
+        touchDrive = TouchDriveState()
+        carInput.clear()
+        renderer.replaySystem.stopPlayback()
+        renderer.replaySystem.clear()
+        if (gameMode.isRace) {
+            renderer.raceManager.startRace(gameMode, worldLocation, physics)
+            hudFlow.value = hudFlow.value.copy(
+                replayActive = false,
+                raceActive = true,
+                raceFinished = false,
+                raceResult = null,
+            )
+        } else {
+            renderer.resetRequested = true
+        }
+    }
+
+    private fun startReplay() {
+        if (!renderer.replaySystem.hasReplay()) return
+        heldKeys.clear()
+        touchDrive = TouchDriveState()
+        carInput.clear()
+        renderer.tourMode = false
+        renderer.replaySystem.startPlayback(focusImpact = !renderer.raceManager.raceFinished)
+        hudFlow.value = hudFlow.value.copy(
+            replayActive = true,
+            replayCamera = renderer.replaySystem.activeCamera,
+            tourActive = false,
+        )
+    }
+
+    private fun stopReplay() {
+        renderer.replaySystem.stopPlayback()
+        hudFlow.value = hudFlow.value.copy(replayActive = false)
+    }
+
+    private fun selectReplayCamera(cam: ReplayCamera) {
+        renderer.replaySystem.activeCamera = cam
+        hudFlow.value = hudFlow.value.copy(replayCamera = cam)
     }
 
     private fun toggleTour() {
@@ -324,12 +590,14 @@ class MainActivity : ComponentActivity() {
         if (next && inMenu) {
             inMenu = false
             renderer.inMenu = false
+            renderer.raceManager.exitToFreeRoam()
         }
         heldKeys.clear()
         touchDrive = TouchDriveState()
         carInput.clear()
+        renderer.replaySystem.stopPlayback()
         renderer.tourMode = next
-        hudFlow.value = hudFlow.value.copy(tourActive = next)
+        hudFlow.value = hudFlow.value.copy(tourActive = next, replayActive = false)
     }
 
     private fun cycleCamera() {

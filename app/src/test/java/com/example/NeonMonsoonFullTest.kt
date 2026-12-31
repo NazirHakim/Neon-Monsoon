@@ -44,11 +44,11 @@ class NeonMonsoonFullTest {
     }
 
     @Test
-    fun `start menu persists all 4 cars and weather modes`() {
+    fun `start menu persists all 6 cars and weather modes`() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val prefs = LocalPrefs(ctx)
 
-        assertEquals(4, CarSpec.entries.size)
+        assertEquals(6, CarSpec.entries.size)
         for (car in CarSpec.entries) {
             prefs.savedCar = car
             assertEquals(car, prefs.savedCar)
@@ -143,12 +143,14 @@ class NeonMonsoonFullTest {
         for (f in 0 until totalFrames) {
             val sec = f / 60f
 
-            // Cycle through all 4 cars mid-drive like switching from the menu
+            // Cycle through all 6 cars mid-drive like switching from the menu
             physics.activeCar = when {
-                sec < 30f -> CarSpec.KAZE_GTX
-                sec < 60f -> CarSpec.VALKYR_RS
-                sec < 90f -> CarSpec.SORA_DRIFT
-                else -> CarSpec.VOLT_APEX
+                sec < 20f -> CarSpec.KAZE_GTX
+                sec < 40f -> CarSpec.VALKYR_RS
+                sec < 60f -> CarSpec.SORA_DRIFT
+                sec < 80f -> CarSpec.VOLT_APEX
+                sec < 100f -> CarSpec.APEX_LUX_SUV
+                else -> CarSpec.ZERO_F1
             }
 
             when {
@@ -356,11 +358,11 @@ class NeonMonsoonFullTest {
             assertTrue("car must tag PAINT", MaterialId.PAINT in bodyMats)
             assertTrue("car must tag GLASS", MaterialId.GLASS in bodyMats)
             assertTrue("car must tag EMISSIVE", MaterialId.EMISSIVE in bodyMats)
+            val wheelMats = collectMaterials("wheel_${car.name}", CityAndCarMeshes.buildWheelMesh(car = car), maxVerts = 4_000)
+            assertTrue("wheel must tag CONCRETE (rubber)", MaterialId.CONCRETE in wheelMats)
+            assertTrue("wheel must tag METAL (alloy rim)", MaterialId.METAL in wheelMats)
+            collectMaterials("steering_${car.name}", CityAndCarMeshes.buildSteeringWheelWithHands(car), maxVerts = 4_000)
         }
-        val wheelMats = collectMaterials("wheel", CityAndCarMeshes.buildWheelMesh(), maxVerts = 4_000)
-        assertTrue("wheel must tag CONCRETE (rubber)", MaterialId.CONCRETE in wheelMats)
-        assertTrue("wheel must tag METAL (alloy rim)", MaterialId.METAL in wheelMats)
-        collectMaterials("steering_wheel", CityAndCarMeshes.buildSteeringWheelWithHands(), maxVerts = 4_000)
         val trafficMats = collectMaterials("traffic", CityAndCarMeshes.buildTrafficCarMesh(), maxVerts = 1_500)
         assertTrue("traffic must tag PAINT", MaterialId.PAINT in trafficMats)
         assertTrue("traffic must tag GLASS", MaterialId.GLASS in trafficMats)

@@ -50,12 +50,19 @@ class CityRenderer(
     @Volatile var graphicsQuality: GraphicsQuality = GraphicsQuality.ULTRA
     @Volatile var selectedCar: CarSpec = CarSpec.KAZE_GTX
     @Volatile var weatherMode: WeatherMode = WeatherMode.DYNAMIC
+    @Volatile var timeOfDay: TimeOfDay = TimeOfDay.AUTO
+    @Volatile var worldLocation: WorldLocation = WorldLocation.DUBAI
+    @Volatile var gameMode: GameMode = GameMode.FREE_ROAM
     @Volatile var inMenu: Boolean = true
     @Volatile var tourMode: Boolean = false
 
+    val raceManager = RaceManager()
+    val replaySystem = ReplaySystem()
+    @Volatile var onRaceFinished: (RaceResultRecord) -> Unit = {}
+
     private var builtCar: CarSpec = CarSpec.KAZE_GTX
     private var tourTime: Float = 0f
-    private var tourLandmark: String = "GLASSCORE DOWNTOWN"
+    private var tourLandmark: String = "SKYLINE TOWER"
     private var menuOrbitAngle: Float = 0.65f
 
     private var meshProgram = 0
@@ -106,9 +113,18 @@ class CityRenderer(
         val carBodyMesh: GlMesh,
         val wheelMesh: GlMesh,
         val steeringWheelMesh: GlMesh,
+        val nosFlameMesh: GlMesh,
+        val checkpointGateMesh: GlMesh,
         val trafficMesh: GlMesh,
         val pedMesh: GlMesh,
         val groundBuf: FloatBuffer,
+    )
+
+    private class RebuiltCarSet(
+        val spec: CarSpec,
+        val body: GlMesh,
+        val wheel: GlMesh,
+        val steering: GlMesh,
     )
 
     @Volatile private var prebuilt: PrebuiltAssets? = null
@@ -116,12 +132,14 @@ class CityRenderer(
     private var initStage = 0
     private var sceneAssetsUploaded = false
     private var pendingCarBuild: CarSpec? = null
-    @Volatile private var rebuiltCarReady: Pair<CarSpec, GlMesh>? = null
+    @Volatile private var rebuiltCarReady: RebuiltCarSet? = null
 
     private var cityGpu: GpuMesh? = null
     private var carBodyGpu: GpuMesh? = null
     private var wheelGpu: GpuMesh? = null
     private var steeringWheelGpu: GpuMesh? = null
+    private var nosFlameGpu: GpuMesh? = null
+    private var checkpointGateGpu: GpuMesh? = null
     private var trafficGpu: GpuMesh? = null
     private var pedGpu: GpuMesh? = null
     private var groundBuf: FloatBuffer? = null
@@ -151,6 +169,7 @@ class CityRenderer(
     private var mLocClipBelowY = -1
     private var mLocCarPos = -1
     private var mLocCarFwd = -1
+    private var mLocTint = -1
 
     // Cached depth pass locations
     private var dLocLightMvp = -1
@@ -290,6 +309,20 @@ class CityRenderer(
     private var fpsFrames = 0
     private var measuredFps = 60
 
+    private var sparkBurstX = 0f
+    private var sparkBurstY = 0.65f
+    private var sparkBurstZ = 0f
+    private var sparkBurstStrength = 0f
+    @Volatile private var pendingSparkBurst = false
+
+    fun spawnImpactSparks(x: Float, y: Float, z: Float, strength: Float) {
+        sparkBurstX = x
+        sparkBurstY = y
+        sparkBurstZ = z
+        sparkBurstStrength = strength.coerceIn(0.2f, 1.0f)
+        pendingSparkBurst = true
+    }
+
     /** Kick off CPU-only city & car mesh generation immediately on a daemon thread. */
     fun startPrebuild() {
         if (prebuildStarted) return
@@ -299,8 +332,10 @@ class CityRenderer(
             val tempPhysics = PhysicsEngine()
             val city = CityAndCarMeshes.buildCityMesh(tempPhysics)
             val body = CityAndCarMeshes.buildPlayerCarBody(targetCar)
-            val wheel = CityAndCarMeshes.buildWheelMesh()
-            val steering = CityAndCarMeshes.buildSteeringWheelWithHands()
+            val wheel = CityAndCarMeshes.buildWheelMesh(car = targetCar)
+            val steering = CityAndCarMeshes.buildSteeringWheelWithHands(targetCar)
+            val flame = CityAndCarMeshes.buildNosFlameMesh()
+            val gate = CityAndCarMeshes.buildCheckpointGateMesh()
             val traffic = CityAndCarMeshes.buildTrafficCarMesh()
             val ped = CityAndCarMeshes.buildPedestrianMesh()
             val ground = CityAndCarMeshes.buildGroundQuad()
@@ -311,6 +346,8 @@ class CityRenderer(
                 carBodyMesh = body,
                 wheelMesh = wheel,
                 steeringWheelMesh = steering,
+                nosFlameMesh = flame,
+                checkpointGateMesh = gate,
                 trafficMesh = traffic,
                 pedMesh = ped,
                 groundBuf = ground,
@@ -343,7 +380,8 @@ class CityRenderer(
         skyProgram = 0; shadowProgram = 0; depthProgram = 0
         brightBlurProgram = 0; blurProgram = 0; postProgram = 0
         cityGpu = null; carBodyGpu = null; wheelGpu = null
-        steeringWheelGpu = null; trafficGpu = null; pedGpu = null
+        steeringWheelGpu = null; nosFlameGpu = null; checkpointGateGpu = null
+        trafficGpu = null; pedGpu = null
         pendingCarBuild = null; rebuiltCarReady = null
 
         val quad = floatArrayOf(
@@ -474,6 +512,7 @@ class CityRenderer(
             mLocClipBelowY = GLES20.glGetUniformLocation(meshProgram, "uClipBelowY")
             mLocCarPos = GLES20.glGetUniformLocation(meshProgram, "uCarPos")
             mLocCarFwd = GLES20.glGetUniformLocation(meshProgram, "uCarFwd")
+            mLocTint = GLES20.glGetUniformLocation(meshProgram, "uTint")
         }
         if (depthProgram != 0) {
             dLocLightMvp = GLES20.glGetUniformLocation(depthProgram, "uLightMVP")
@@ -562,6 +601,8 @@ class CityRenderer(
         builtCar = assets.carSpec
         wheelGpu = uploadMesh(assets.wheelMesh)
         steeringWheelGpu = uploadMesh(assets.steeringWheelMesh)
+        nosFlameGpu = uploadMesh(assets.nosFlameMesh)
+        checkpointGateGpu = uploadMesh(assets.checkpointGateMesh)
         trafficGpu = uploadMesh(assets.trafficMesh)
         pedGpu = uploadMesh(assets.pedMesh)
         groundBuf = assets.groundBuf
@@ -572,8 +613,10 @@ class CityRenderer(
         if (pendingCarBuild == desiredCar) return
         pendingCarBuild = desiredCar
         Thread({
-            val mesh = CityAndCarMeshes.buildPlayerCarBody(desiredCar)
-            rebuiltCarReady = desiredCar to mesh
+            val body = CityAndCarMeshes.buildPlayerCarBody(desiredCar)
+            val wheel = CityAndCarMeshes.buildWheelMesh(car = desiredCar)
+            val steering = CityAndCarMeshes.buildSteeringWheelWithHands(desiredCar)
+            rebuiltCarReady = RebuiltCarSet(desiredCar, body, wheel, steering)
         }, "NeonCarRebuild").apply {
             isDaemon = true
             start()
@@ -783,59 +826,68 @@ class CityRenderer(
             nextLightningTimer = if (weatherMode == WeatherMode.STORM) 4.5f + rng.nextFloat() * 6f else 8f + rng.nextFloat() * 14f
         }
 
-        // Smooth 96-second changing sky cycle starting in electric violet-cyan Dusk
-        val skyCycle = ((elapsedTime / 96f) + 0.15f) % 1.0f
+        // Smooth Day/Night/Auto atmosphere tuned per WorldLocation
+        val loc = worldLocation
         val wNight: Float
         val wDusk: Float
         val wDawn: Float
-        when {
-            skyCycle < 0.333f -> {
-                val t = skyCycle / 0.333f
-                val s = t * t * (3f - 2f * t)
-                wNight = 1f - s; wDusk = s; wDawn = 0f
-            }
-            skyCycle < 0.666f -> {
-                val t = (skyCycle - 0.333f) / 0.333f
-                val s = t * t * (3f - 2f * t)
-                wNight = 0f; wDusk = 1f - s; wDawn = s
-            }
-            else -> {
-                val t = (skyCycle - 0.666f) / 0.334f
-                val s = t * t * (3f - 2f * t)
-                wNight = s; wDusk = 0f; wDawn = 1f - s
+        val wDay: Float
+        when (timeOfDay) {
+            TimeOfDay.DAY -> { wNight = 0f; wDusk = 0f; wDawn = 0f; wDay = 1f }
+            TimeOfDay.NIGHT -> { wNight = 0.85f; wDusk = 0.15f; wDawn = 0f; wDay = 0f }
+            TimeOfDay.AUTO -> {
+                val skyCycle = ((elapsedTime / 120f) + 0.15f) % 1.0f
+                when {
+                    skyCycle < 0.25f -> {
+                        val s = (skyCycle / 0.25f).let { it * it * (3f - 2f * it) }
+                        wNight = 1f - s; wDusk = s; wDawn = 0f; wDay = 0f
+                    }
+                    skyCycle < 0.50f -> {
+                        val s = ((skyCycle - 0.25f) / 0.25f).let { it * it * (3f - 2f * it) }
+                        wNight = 0f; wDusk = 1f - s; wDawn = s; wDay = 0f
+                    }
+                    skyCycle < 0.75f -> {
+                        val s = ((skyCycle - 0.50f) / 0.25f).let { it * it * (3f - 2f * it) }
+                        wNight = 0f; wDusk = 0f; wDawn = 1f - s; wDay = s
+                    }
+                    else -> {
+                        val s = ((skyCycle - 0.75f) / 0.25f).let { it * it * (3f - 2f * it) }
+                        wNight = s; wDusk = 0f; wDawn = 0f; wDay = 1f - s
+                    }
+                }
             }
         }
 
-        val flash = lightningFlash * 0.30f
-        zenithRgb[0] = 0.012f * wNight + 0.055f * wDusk + 0.032f * wDawn + flash * 0.6f
-        zenithRgb[1] = 0.022f * wNight + 0.032f * wDusk + 0.058f * wDawn + flash * 0.78f
-        zenithRgb[2] = 0.072f * wNight + 0.145f * wDusk + 0.145f * wDawn + flash
+        val flash = lightningFlash * (0.28f * (1f - wDay * 0.6f))
+        zenithRgb[0] = 0.014f * wNight + 0.055f * wDusk + 0.036f * wDawn + loc.daySkyR * 0.56f * wDay + flash * 0.6f
+        zenithRgb[1] = 0.024f * wNight + 0.032f * wDusk + 0.062f * wDawn + loc.daySkyG * 0.64f * wDay + flash * 0.78f
+        zenithRgb[2] = 0.072f * wNight + 0.145f * wDusk + 0.145f * wDawn + loc.daySkyB * 0.88f * wDay + flash
 
-        horizonRgb[0] = 0.030f * wNight + 0.215f * wDusk + 0.135f * wDawn + flash * 0.65f
-        horizonRgb[1] = 0.078f * wNight + 0.072f * wDusk + 0.142f * wDawn + flash * 0.85f
-        horizonRgb[2] = 0.175f * wNight + 0.220f * wDusk + 0.215f * wDawn + flash
+        horizonRgb[0] = loc.nightFogR * wNight + 0.215f * wDusk + 0.135f * wDawn + (loc.daySkyR * 0.92f + 0.12f) * wDay + flash * 0.65f
+        horizonRgb[1] = loc.nightFogG * wNight + 0.072f * wDusk + 0.142f * wDawn + (loc.daySkyG * 0.92f + 0.10f) * wDay + flash * 0.85f
+        horizonRgb[2] = loc.nightFogB * wNight + 0.220f * wDusk + 0.215f * wDawn + loc.daySkyB * 0.96f * wDay + flash
 
-        cloudBounceRgb[0] = 0.06f * wNight + 0.38f * wDusk + 0.18f * wDawn + flash
-        cloudBounceRgb[1] = 0.18f * wNight + 0.12f * wDusk + 0.22f * wDawn + flash
-        cloudBounceRgb[2] = 0.32f * wNight + 0.36f * wDusk + 0.28f * wDawn + flash
+        cloudBounceRgb[0] = 0.06f * wNight + 0.38f * wDusk + 0.18f * wDawn + 0.78f * wDay + flash
+        cloudBounceRgb[1] = 0.18f * wNight + 0.12f * wDusk + 0.22f * wDawn + 0.84f * wDay + flash
+        cloudBounceRgb[2] = 0.32f * wNight + 0.36f * wDusk + 0.28f * wDawn + 0.94f * wDay + flash
 
-        val stormDark = 1f - rainIntensity * 0.22f
+        val stormDark = 1f - rainIntensity * (0.20f + wDay * 0.12f)
         fogRgb[0] = horizonRgb[0] * stormDark
         fogRgb[1] = horizonRgb[1] * stormDark
         fogRgb[2] = horizonRgb[2] * stormDark
 
-        // Dynamic sun/moon key light vector following sky phase (high moon at Night, low angled sun at Dusk/Dawn)
-        var lx = 0.32f * wNight + 0.68f * wDusk - 0.62f * wDawn
-        var ly = 0.84f * wNight + 0.44f * wDusk + 0.50f * wDawn
-        var lz = 0.42f * wNight + 0.52f * wDusk - 0.48f * wDawn
+        // Dynamic sun/moon key light vector
+        var lx = 0.32f * wNight + 0.68f * wDusk - 0.62f * wDawn + 0.48f * wDay
+        var ly = 0.84f * wNight + 0.44f * wDusk + 0.50f * wDawn + 0.78f * wDay
+        var lz = 0.42f * wNight + 0.52f * wDusk - 0.48f * wDawn + 0.36f * wDay
         val ll = sqrt(lx * lx + ly * ly + lz * lz).coerceAtLeast(1e-4f)
         lx /= ll; ly /= ll; lz /= ll
         lightDir[0] = lx; lightDir[1] = ly; lightDir[2] = lz
 
-        val rainDim = 1f - rainIntensity * 0.28f
-        lightColor[0] = (0.52f * wNight + 1.00f * wDusk + 0.96f * wDawn) * rainDim + flash * 0.8f
-        lightColor[1] = (0.72f * wNight + 0.68f * wDusk + 0.84f * wDawn) * rainDim + flash * 0.9f
-        lightColor[2] = (1.00f * wNight + 0.88f * wDusk + 0.86f * wDawn) * rainDim + flash * 1.1f
+        val rainDim = 1f - rainIntensity * 0.24f
+        lightColor[0] = (0.56f * wNight + 1.00f * wDusk + 0.96f * wDawn + 1.12f * wDay) * rainDim + flash * 0.8f
+        lightColor[1] = (0.74f * wNight + 0.68f * wDusk + 0.84f * wDawn + 1.06f * wDay) * rainDim + flash * 0.9f
+        lightColor[2] = (1.00f * wNight + 0.88f * wDusk + 0.86f * wDawn + 0.96f * wDay) * rainDim + flash * 1.1f
     }
 
     private fun currentRainLabel(): String = when {
@@ -845,12 +897,17 @@ class CityRenderer(
         else -> "STORM"
     }
 
-    private fun currentSkyPhaseLabel(): String {
-        val c = ((elapsedTime / 96f) + 0.15f) % 1.0f
-        return when {
-            c < 0.18f || c >= 0.86f -> "NIGHT"
-            c < 0.54f -> "DUSK"
-            else -> "DAWN"
+    private fun currentSkyPhaseLabel(): String = when (timeOfDay) {
+        TimeOfDay.DAY -> "DAY"
+        TimeOfDay.NIGHT -> "NIGHT"
+        TimeOfDay.AUTO -> {
+            val c = ((elapsedTime / 120f) + 0.15f) % 1.0f
+            when {
+                c < 0.16f || c >= 0.88f -> "NIGHT"
+                c < 0.42f -> "DUSK"
+                c < 0.62f -> "DAWN"
+                else -> "DAY"
+            }
         }
     }
 
@@ -907,10 +964,14 @@ class CityRenderer(
         val readyCar = rebuiltCarReady
         if (readyCar != null) {
             rebuiltCarReady = null
-            if (readyCar.first == desiredCar) {
+            if (readyCar.spec == desiredCar) {
                 deleteGpuMesh(carBodyGpu)
-                carBodyGpu = uploadMesh(readyCar.second)
-                builtCar = readyCar.first
+                deleteGpuMesh(wheelGpu)
+                deleteGpuMesh(steeringWheelGpu)
+                carBodyGpu = uploadMesh(readyCar.body)
+                wheelGpu = uploadMesh(readyCar.wheel)
+                steeringWheelGpu = uploadMesh(readyCar.steering)
+                builtCar = readyCar.spec
                 pendingCarBuild = null
             }
         }
@@ -921,36 +982,75 @@ class CityRenderer(
 
         updateAtmosphere(rawDt)
 
-        val simInput = if (inMenu || tourMode) CarInput() else input
-        physics.update(rawDt, simInput)
-        audio.updateTelemetry(
-            rpm = physics.rpmNorm,
-            throttleIn = simInput.throttle,
-            driftSlip = physics.lateralSlip,
-            nitro = physics.nitroActive,
-            rainIntensity = rainIntensity,
-            speedMs = physics.speedMs,
-            trafficProx = physics.trafficWhoosh,
-            trafficDopplerShift = physics.trafficDopplerShift,
-            enginePitchMultiplier = desiredCar.enginePitchMult,
-            isInMenu = inMenu || tourMode,
-        )
+        val replayFrame: ReplayFrame?
+        if (replaySystem.isPlaying) {
+            replayFrame = replaySystem.stepPlayback(rawDt)
+            audio.updateTelemetry(
+                rpm = (replayFrame?.speedMs?.div(68f) ?: 0.2f).coerceIn(0.15f, 1.0f),
+                throttleIn = if (replayFrame?.nitroActive == true) 1f else 0.45f,
+                driftSlip = if (replayFrame?.isBraking == true) 0.3f else 0f,
+                nitro = replayFrame?.nitroActive ?: false,
+                rainIntensity = rainIntensity,
+                speedMs = replayFrame?.speedMs ?: 0f,
+                trafficProx = 0f,
+                trafficDopplerShift = 0f,
+                enginePitchMultiplier = desiredCar.enginePitchMult,
+                isInMenu = false,
+            )
+        } else {
+            replayFrame = null
+            val simInput = if (inMenu || tourMode) CarInput() else input
+            if (!inMenu && !tourMode && raceManager.raceActive && !raceManager.raceFinished) {
+                raceManager.update(rawDt, physics, onRaceFinished)
+            }
+            val aiList = if (raceManager.raceActive) raceManager.aiRacers else emptyList()
+            physics.update(rawDt, simInput, launchLocked = raceManager.isLaunchLocked(), aiRacers = aiList)
+            if (!inMenu && !tourMode) {
+                replaySystem.record(rawDt, physics, raceManager, physics.lastImpactStrength)
+            }
+            audio.updateTelemetry(
+                rpm = physics.rpmNorm,
+                throttleIn = simInput.throttle,
+                driftSlip = physics.lateralSlip,
+                nitro = physics.nitroActive,
+                rainIntensity = rainIntensity,
+                speedMs = physics.speedMs,
+                trafficProx = physics.trafficWhoosh,
+                trafficDopplerShift = physics.trafficDopplerShift,
+                enginePitchMultiplier = desiredCar.enginePitchMult * (0.55f + 0.45f * physics.slowMoScale),
+                isInMenu = inMenu || tourMode,
+            )
+        }
 
-        updateCamera(rawDt)
-        updateParticles(rawDt, quality)
+        // Active pose (live physics OR replay playback frame)
+        val pX = replayFrame?.posX ?: physics.posX
+        val pY = replayFrame?.posY ?: physics.posY
+        val pZ = replayFrame?.posZ ?: physics.posZ
+        val pHeading = replayFrame?.heading ?: physics.heading
+        val pPitch = replayFrame?.pitchVisual ?: physics.pitchVisual
+        val pRoll = replayFrame?.rollVisual ?: physics.rollVisual
+        val pSteer = replayFrame?.steerVisual ?: physics.steerVisual
+        val pSpin = replayFrame?.wheelSpin ?: physics.wheelSpin
+        val pBraking = replayFrame?.isBraking ?: physics.isBraking
+        val pNitro = replayFrame?.nitroActive ?: physics.nitroActive
+        val pSpeed = replayFrame?.speedMs ?: physics.speedMs
 
-        val speedNorm = (physics.speedMs / 75f).coerceIn(0f, 1f)
+        updateCamera(rawDt, replayFrame, pX, pY, pZ, pHeading, pRoll, desiredCar)
+        updateParticles(rawDt, quality, pX, pY, pZ, pHeading, pNitro)
+
+        val speedNorm = (pSpeed / 75f).coerceIn(0f, 1f)
         val targetFov = when {
+            replayFrame != null -> if (replaySystem.activeCamera == ReplayCamera.WIDE) 44f else 54f + speedNorm * 10f
             tourMode -> 50f
             inMenu -> 52f
-            cameraView == CameraView.CHASE -> 56f + speedNorm * 14f + (if (physics.nitroActive) 7f else 0f)
-            cameraView == CameraView.HOOD -> 66f + speedNorm * 12f
+            cameraView == CameraView.CHASE -> 56f + speedNorm * 14f + (if (pNitro) 8f else 0f)
+            cameraView == CameraView.HOOD -> 66f + speedNorm * 12f + (if (pNitro) 5f else 0f)
             cameraView == CameraView.COCKPIT -> 74f + speedNorm * 6f
             else -> 48f
         }
         camFov += (targetFov - camFov) * min(1f, 6f * rawDt)
         val aspect = surfaceWidth.toFloat() / surfaceHeight
-        val nearPlane = if (cameraView == CameraView.COCKPIT && !inMenu && !tourMode) 0.08f else 0.18f
+        val nearPlane = if (replayFrame == null && cameraView == CameraView.COCKPIT && !inMenu && !tourMode) 0.08f else 0.18f
         Matrix.perspectiveM(projM, 0, camFov, aspect, nearPlane, 520f)
 
         val sx = if (physics.shakeAmount > 0.005f) (rng.nextFloat() - 0.5f) * physics.shakeAmount * 0.4f else 0f
@@ -962,10 +1062,10 @@ class CityRenderer(
         Matrix.multiplyMM(vpM, 0, projM, 0, viewM, 0)
         computeBasis(eyeX, eyeY, eyeZ, lookX, lookY, lookZ, camFwd, camRight, camUp)
 
-        val carFwdX = sin(physics.heading)
-        val carFwdZ = cos(physics.heading)
-        val carRightX = -cos(physics.heading)
-        val carRightZ = sin(physics.heading)
+        val carFwdX = sin(pHeading)
+        val carFwdZ = cos(pHeading)
+        val carRightX = -cos(pHeading)
+        val carRightZ = sin(pHeading)
 
         // ── Pass A: Directional Shadow Map Pass (ULTRA only, RGBA-packed linear depth) ──
         val useShadowMap = quality.useShadowMap && shadowFboReady && depthProgram != 0
@@ -976,7 +1076,10 @@ class CityRenderer(
         // ── Pass B: Selective Mirrored-Camera Planar Reflection Pass (HIGH / ULTRA) ──
         val usePlanarRefl = quality.usePlanarRefl && reflFboReady && eyeY > 0.25f && meshProgram != 0
         if (usePlanarRefl) {
-            renderPlanarReflectionPass(eyeX, eyeY, eyeZ, aspect, quality, carFwdX, carFwdZ)
+            renderPlanarReflectionPass(
+                eyeX, eyeY, eyeZ, aspect, quality, carFwdX, carFwdZ,
+                pX, pY, pZ, pHeading, pPitch, pRoll, pSteer, pSpin, pBraking, pNitro, replayFrame, desiredCar,
+            )
         }
 
         // ── Pass C: Main Scene Pass ──
@@ -1005,12 +1108,12 @@ class CityRenderer(
             drawGround(eyeX, eyeY, eyeZ, quality, usePlanarRefl, useShadowMap, carFwdX, carFwdZ, carRightX, carRightZ)
         }
 
-        // 1b. Contact AO decals (MEDIUM neutral, HIGH directionally shifted by sun/moon, ULTRA subtle wheel grounding)
+        // 1b. Contact AO decals
         if (quality.useShadows && shadowProgram != 0) {
             drawSoftShadows(quality, useShadowMap)
         }
 
-        // 2. City, Traffic, Pedestrians & Player Car
+        // 2. City, Traffic, AI Racers, Checkpoint Gate, Pedestrians, Player Car & NOS Flames
         if (meshProgram != 0) {
             bindMeshGlobals(
                 eyeX, eyeY, eyeZ,
@@ -1020,13 +1123,22 @@ class CityRenderer(
                 clipBelowY = -999f,
                 carFwdX = carFwdX, carFwdZ = carFwdZ,
             )
-            drawCityAndEntities(eyeX, eyeY, eyeZ, vpM, includePedestrians = true, includePlayerCar = true, cullDistTraffic = 280f)
+            drawCityAndEntities(
+                eyeX, eyeY, eyeZ, vpM,
+                includePedestrians = true,
+                includePlayerCar = true,
+                cullDistTraffic = 280f,
+                pX = pX, pY = pY, pZ = pZ,
+                pHeading = pHeading, pPitch = pPitch, pRoll = pRoll,
+                pSteer = pSteer, pSpin = pSpin, pBraking = pBraking, pNitro = pNitro,
+                replayFrame = replayFrame, desiredCar = desiredCar,
+            )
         }
 
-        // 3. Rain streaks (quality-scaled) & drift sparks
+        // 3. Rain streaks (quality-scaled) & drift/collision sparks
         if (lineProgram != 0) {
             drawLines(rainBuf, activeRainCount * 2, 1.5f + rainIntensity * (if (quality.level >= 1f) 1.1f else 0.5f))
-            drawLines(sparkBuf, sparkCount * 2, 2.4f)
+            drawLines(sparkBuf, sparkCount * 2, 2.6f)
         }
 
         // 4. Post-processing: half-res bloom + optional high-speed motion blur + ACES filmic grading
@@ -1038,35 +1150,62 @@ class CityRenderer(
         hudAccum += rawDt
         if (hudAccum >= 0.04f) {
             hudAccum = 0f
-            val blips = ArrayList<TrafficBlip>(physics.traffic.size)
+            val blips = ArrayList<TrafficBlip>(physics.traffic.size + 4)
             for (i in physics.traffic.indices) {
                 val t = physics.traffic[i]
-                val dx = t.x - physics.posX; val dz = t.z - physics.posZ
-                if (dx * dx + dz * dz < 260f * 260f) blips.add(TrafficBlip(t.x, t.z))
+                val dx = t.x - pX; val dz = t.z - pZ
+                if (dx * dx + dz * dz < 260f * 260f) blips.add(TrafficBlip(t.x, t.z, isRacer = false))
             }
+            if (raceManager.raceActive) {
+                for (ai in raceManager.aiRacers) {
+                    blips.add(TrafficBlip(ai.x, ai.z, isRacer = true))
+                }
+            }
+            val track = raceManager.activeTrack
             onHudUpdate(
                 HudSnapshot(
-                    speedKmh = (physics.speedMs * 3.6f).toInt(),
+                    speedKmh = (pSpeed * 3.6f).toInt(),
                     rpmNorm = physics.rpmNorm,
                     gear = physics.gear,
                     nitroNorm = physics.nitroNorm,
+                    nitroActive = pNitro,
                     isDrifting = physics.isDrifting,
-                    isBraking = physics.isBraking,
+                    isBraking = pBraking,
                     driftAngleDeg = physics.driftAngleDeg,
                     liveDriftPoints = physics.liveDriftPoints,
                     driftMultiplier = physics.driftMultiplier,
                     totalDriftScore = physics.totalDriftScore,
                     bestDriftScore = physics.bestDriftScore,
                     lastBankedToast = physics.lastBankedToast,
-                    districtName = CityLayout.districtOf(physics.posX, physics.posZ),
+                    damageNorm = physics.damageNorm,
+                    slowMoActive = physics.slowMoTimer > 0.05f,
+                    districtName = if (worldLocation == WorldLocation.DUBAI) CityLayout.districtOf(pX, pZ) else worldLocation.landmarkLabel,
                     cameraView = cameraView,
                     selectedCar = desiredCar,
+                    gameMode = gameMode,
+                    location = worldLocation,
+                    timeOfDay = timeOfDay,
                     weatherMode = weatherMode,
                     tourActive = tourMode,
                     tourLandmark = tourLandmark,
-                    playerX = physics.posX,
-                    playerZ = physics.posZ,
-                    playerHeadingRad = physics.heading,
+                    replayActive = replaySystem.isPlaying,
+                    replayCamera = replaySystem.activeCamera,
+                    replayProgress = replaySystem.progress(),
+                    replayAvailable = replaySystem.frameCount() >= 15,
+                    raceActive = raceManager.raceActive,
+                    raceCountdownSec = raceManager.countdownDisplay(),
+                    racePosition = raceManager.playerPosition,
+                    raceTotalRacers = 4,
+                    raceLap = raceManager.playerLap,
+                    raceTotalLaps = track?.laps ?: 1,
+                    raceCheckpoint = raceManager.playerWaypointIdx + 1,
+                    raceTotalCheckpoints = track?.waypoints?.size ?: 0,
+                    raceTimerSec = raceManager.raceTimerSec,
+                    raceFinished = raceManager.raceFinished,
+                    raceResult = raceManager.lastResult,
+                    playerX = pX,
+                    playerZ = pZ,
+                    playerHeadingRad = pHeading,
                     fps = measuredFps,
                     physicsHz = 120,
                     rainIntensity = rainIntensity,
@@ -1152,6 +1291,10 @@ class CityRenderer(
         eyeX: Float, eyeY: Float, eyeZ: Float,
         aspect: Float, quality: GraphicsQuality,
         carFwdX: Float, carFwdZ: Float,
+        pX: Float, pY: Float, pZ: Float,
+        pHeading: Float, pPitch: Float, pRoll: Float,
+        pSteer: Float, pSpin: Float, pBraking: Boolean, pNitro: Boolean,
+        replayFrame: ReplayFrame?, desiredCar: CarSpec,
     ) {
         val rEyeY = -eyeY
         val rLookY = -lookY
@@ -1168,9 +1311,8 @@ class CityRenderer(
             drawSkyDome(aspect, reflFwd, reflRight, reflUp, 0f)
         }
 
-        // Fast clean reflection shading (shaderQualityLevel = 0f skips redundant noise/TBN/SSS/caustics/height-fog)
-        // Skip player car in HOOD/COCKPIT cameras so the mirrored camera doesn't capture its own undercarriage
-        val reflectPlayer = inMenu || tourMode || (cameraView != CameraView.HOOD && cameraView != CameraView.COCKPIT && eyeY > 1.25f)
+        val reflectPlayer = replayFrame != null || inMenu || tourMode ||
+            (cameraView != CameraView.HOOD && cameraView != CameraView.COCKPIT && eyeY > 1.25f)
         bindMeshGlobals(
             eyeX, rEyeY, eyeZ,
             quality = quality,
@@ -1184,6 +1326,10 @@ class CityRenderer(
             includePedestrians = false,
             includePlayerCar = reflectPlayer,
             cullDistTraffic = 160f,
+            pX = pX, pY = pY, pZ = pZ,
+            pHeading = pHeading, pPitch = pPitch, pRoll = pRoll,
+            pSteer = pSteer, pSpin = pSpin, pBraking = pBraking, pNitro = pNitro,
+            replayFrame = replayFrame, desiredCar = desiredCar,
         )
 
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
@@ -1207,6 +1353,7 @@ class CityRenderer(
         }
         if (mLocCamPos >= 0) GLES20.glUniform3f(mLocCamPos, eyeX, eyeY, eyeZ)
         if (mLocBrakeBoost >= 0) GLES20.glUniform1f(mLocBrakeBoost, 0f)
+        if (mLocTint >= 0) GLES20.glUniform3f(mLocTint, 1f, 1f, 1f)
         if (mLocTime >= 0) GLES20.glUniform1f(mLocTime, elapsedTime)
         if (mLocRain >= 0) GLES20.glUniform1f(mLocRain, if (quality.level >= 1f) rainIntensity else 0.3f)
         if (mLocQuality >= 0) GLES20.glUniform1f(mLocQuality, shaderQualityLevel)
@@ -1229,9 +1376,14 @@ class CityRenderer(
         includePedestrians: Boolean,
         includePlayerCar: Boolean,
         cullDistTraffic: Float,
+        pX: Float, pY: Float, pZ: Float,
+        pHeading: Float, pPitch: Float, pRoll: Float,
+        pSteer: Float, pSpin: Float, pBraking: Boolean, pNitro: Boolean,
+        replayFrame: ReplayFrame?, desiredCar: CarSpec,
     ) {
         val cullSq = cullDistTraffic * cullDistTraffic
         Matrix.setIdentityM(modelM, 0)
+        if (mLocTint >= 0) GLES20.glUniform3f(mLocTint, 1f, 1f, 1f)
         cityGpu?.let { drawMesh(it, modelM, activeVp) }
 
         trafficGpu?.let { tm ->
@@ -1243,6 +1395,51 @@ class CityRenderer(
                 Matrix.translateM(modelM, 0, c.x, c.y, c.z)
                 Matrix.rotateM(modelM, 0, Math.toDegrees(c.yaw.toDouble()).toFloat(), 0f, 1f, 0f)
                 drawMesh(tm, modelM, activeVp)
+            }
+
+            // Render AI racing opponents (from ReplayFrame if playing back, else live RaceManager)
+            if (replayFrame != null) {
+                for ((idx, pose) in replayFrame.aiPoses.withIndex()) {
+                    val aiDef = raceManager.aiRacers.getOrNull(idx)
+                    if (mLocTint >= 0) GLES20.glUniform3f(mLocTint, (aiDef?.bodyR ?: 1f) * 1.6f, (aiDef?.bodyG ?: 0.3f) * 1.6f, (aiDef?.bodyB ?: 0.3f) * 1.6f)
+                    Matrix.setIdentityM(modelM, 0)
+                    Matrix.translateM(modelM, 0, pose.x, pose.y, pose.z)
+                    Matrix.rotateM(modelM, 0, Math.toDegrees(pose.yaw.toDouble()).toFloat(), 0f, 1f, 0f)
+                    Matrix.scaleM(modelM, 0, 1.06f, 0.94f, 1.06f)
+                    drawMesh(tm, modelM, activeVp)
+                }
+                if (mLocTint >= 0) GLES20.glUniform3f(mLocTint, 1f, 1f, 1f)
+            } else if (raceManager.raceActive) {
+                for (ai in raceManager.aiRacers) {
+                    if (mLocTint >= 0) GLES20.glUniform3f(mLocTint, ai.bodyR * 1.6f, ai.bodyG * 1.6f, ai.bodyB * 1.6f)
+                    Matrix.setIdentityM(modelM, 0)
+                    Matrix.translateM(modelM, 0, ai.x, ai.y, ai.z)
+                    Matrix.rotateM(modelM, 0, Math.toDegrees(ai.yaw.toDouble()).toFloat(), 0f, 1f, 0f)
+                    Matrix.scaleM(modelM, 0, 1.06f, 0.94f, 1.06f)
+                    drawMesh(tm, modelM, activeVp)
+                }
+                if (mLocTint >= 0) GLES20.glUniform3f(mLocTint, 1f, 1f, 1f)
+            }
+        }
+
+        // Render active glowing checkpoint / finish-line arch
+        if (replayFrame == null && raceManager.raceActive && !raceManager.raceFinished) {
+            val wp = raceManager.activeCheckpoint()
+            val gate = checkpointGateGpu
+            if (wp != null && gate != null) {
+                val track = raceManager.activeTrack
+                val nextIdx = if (track != null && wp != track.waypoints.last()) (raceManager.playerWaypointIdx + 1) % track.waypoints.size else raceManager.playerWaypointIdx
+                val nextWp = track?.waypoints?.getOrNull(nextIdx)
+                val gateYaw = if (nextWp != null && nextWp != wp) Math.toDegrees(kotlin.math.atan2((nextWp.x - wp.x).toDouble(), (nextWp.z - wp.z).toDouble())).toFloat() else 0f
+                val isFinish = track != null && raceManager.playerLap >= track.laps && raceManager.playerWaypointIdx == track.waypoints.lastIndex
+                if (mLocTint >= 0) {
+                    if (isFinish) GLES20.glUniform3f(mLocTint, 1.0f, 0.85f, 0.25f) else GLES20.glUniform3f(mLocTint, 0.45f, 1.0f, 1.0f)
+                }
+                Matrix.setIdentityM(modelM, 0)
+                Matrix.translateM(modelM, 0, wp.x, CityLayout.bridgeDeckY(wp.x, wp.z), wp.z)
+                Matrix.rotateM(modelM, 0, gateYaw, 0f, 1f, 0f)
+                drawMesh(gate, modelM, activeVp)
+                if (mLocTint >= 0) GLES20.glUniform3f(mLocTint, 1f, 1f, 1f)
             }
         }
 
@@ -1262,37 +1459,65 @@ class CityRenderer(
 
         if (!includePlayerCar) return
 
-        if (mLocBrakeBoost >= 0) GLES20.glUniform1f(mLocBrakeBoost, if (physics.isBraking) 1.0f else 0.0f)
+        if (mLocBrakeBoost >= 0) GLES20.glUniform1f(mLocBrakeBoost, if (pBraking) 1.0f else 0.0f)
         Matrix.setIdentityM(tmpM, 0)
-        Matrix.translateM(tmpM, 0, physics.posX, physics.posY, physics.posZ)
-        Matrix.rotateM(tmpM, 0, Math.toDegrees(physics.heading.toDouble()).toFloat(), 0f, 1f, 0f)
-        Matrix.rotateM(tmpM, 0, Math.toDegrees(physics.pitchVisual.toDouble()).toFloat(), 1f, 0f, 0f)
-        Matrix.rotateM(tmpM, 0, Math.toDegrees(physics.rollVisual.toDouble()).toFloat(), 0f, 0f, 1f)
+        Matrix.translateM(tmpM, 0, pX, pY + desiredCar.rideHeight, pZ)
+        Matrix.rotateM(tmpM, 0, Math.toDegrees(pHeading.toDouble()).toFloat(), 0f, 1f, 0f)
+        Matrix.rotateM(tmpM, 0, Math.toDegrees(pPitch.toDouble()).toFloat(), 1f, 0f, 0f)
+        Matrix.rotateM(tmpM, 0, Math.toDegrees(pRoll.toDouble()).toFloat(), 0f, 0f, 1f)
         carBodyGpu?.let { drawMesh(it, tmpM, activeVp) }
 
         steeringWheelGpu?.let { sw ->
+            val swX = desiredCar.cockpitDriverX
+            val swY = when (desiredCar.category) {
+                VehicleCategory.LUXURY_SUV -> 1.15f
+                VehicleCategory.FORMULA -> 0.56f
+                else -> 0.675f
+            }
+            val swZ = when (desiredCar.category) {
+                VehicleCategory.LUXURY_SUV -> 0.34f
+                VehicleCategory.FORMULA -> 0.14f
+                else -> 0.305f
+            }
             System.arraycopy(tmpM, 0, modelM, 0, 16)
-            Matrix.translateM(modelM, 0, -0.385f, 0.675f, 0.305f)
+            Matrix.translateM(modelM, 0, swX, swY, swZ)
             Matrix.rotateM(modelM, 0, -19f, 1f, 0f, 0f)
-            Matrix.rotateM(modelM, 0, Math.toDegrees((-physics.steerVisual * 2.4f).toDouble()).toFloat(), 0f, 0f, 1f)
+            Matrix.rotateM(modelM, 0, Math.toDegrees((-pSteer * 2.4f).toDouble()).toFloat(), 0f, 0f, 1f)
             drawMesh(sw, modelM, activeVp)
         }
 
         wheelGpu?.let { wm ->
+            val wTrack = if (desiredCar.category == VehicleCategory.LUXURY_SUV) 1.00f else if (desiredCar.category == VehicleCategory.FORMULA) 0.96f else 0.88f
+            val wY = if (desiredCar.category == VehicleCategory.LUXURY_SUV) 0.43f else 0.35f
             val wheelConfigs = arrayOf(
-                floatArrayOf(-0.88f, 0.35f, 1.36f, 1f),
-                floatArrayOf(0.88f, 0.35f, 1.36f, 1f),
-                floatArrayOf(-0.90f, 0.36f, -1.34f, 0f),
-                floatArrayOf(0.90f, 0.36f, -1.34f, 0f),
+                floatArrayOf(-wTrack, wY, 1.36f, 1f),
+                floatArrayOf(wTrack, wY, 1.36f, 1f),
+                floatArrayOf(-(wTrack + 0.02f), wY + 0.01f, -1.34f, 0f),
+                floatArrayOf(wTrack + 0.02f, wY + 0.01f, -1.34f, 0f),
             )
-            val steerDeg = Math.toDegrees(physics.steerVisual.toDouble()).toFloat()
-            val spinDeg = Math.toDegrees(physics.wheelSpin.toDouble()).toFloat()
+            val steerDeg = Math.toDegrees(pSteer.toDouble()).toFloat()
+            val spinDeg = Math.toDegrees(pSpin.toDouble()).toFloat()
             for (wc in wheelConfigs) {
                 System.arraycopy(tmpM, 0, modelM, 0, 16)
                 Matrix.translateM(modelM, 0, wc[0], wc[1], wc[2])
                 if (wc[3] > 0.5f) Matrix.rotateM(modelM, 0, steerDeg, 0f, 1f, 0f)
                 Matrix.rotateM(modelM, 0, spinDeg, 1f, 0f, 0f)
                 drawMesh(wm, modelM, activeVp)
+            }
+        }
+
+        // Real Nitro / NOS pulsing exhaust flame cones (strictly driven by nitroActive!)
+        if (pNitro) {
+            nosFlameGpu?.let { fg ->
+                val pulse = 0.82f + 0.34f * sin(elapsedTime * 52f)
+                val exhaustXs = if (desiredCar.category == VehicleCategory.FORMULA) floatArrayOf(0f) else floatArrayOf(-0.46f, 0.46f)
+                val exhaustY = if (desiredCar.category == VehicleCategory.LUXURY_SUV) 0.42f else 0.30f
+                for (ex in exhaustXs) {
+                    System.arraycopy(tmpM, 0, modelM, 0, 16)
+                    Matrix.translateM(modelM, 0, ex, exhaustY, -2.26f)
+                    Matrix.scaleM(modelM, 0, 0.92f + 0.16f * sin(elapsedTime * 68f + ex), 0.95f, pulse * 1.15f)
+                    drawMesh(fg, modelM, activeVp)
+                }
             }
         }
     }
@@ -1452,7 +1677,45 @@ class CityRenderer(
         GLES20.glDisableVertexAttribArray(aUv)
     }
 
-    private fun updateCamera(dt: Float) {
+    private fun updateCamera(
+        dt: Float,
+        replayFrame: ReplayFrame?,
+        pX: Float, pY: Float, pZ: Float,
+        pHeading: Float, pRoll: Float,
+        car: CarSpec,
+    ) {
+        if (replayFrame != null) {
+            val fwdX = sin(pHeading); val fwdZ = cos(pHeading)
+            val rightX = -cos(pHeading); val rightZ = sin(pHeading)
+            val follow = min(1f, 7.5f * dt)
+            val tx: Float; val ty: Float; val tz: Float
+            when (replaySystem.activeCamera) {
+                ReplayCamera.CHASE -> {
+                    tx = pX - fwdX * 8.2f; ty = pY + 3.2f; tz = pZ - fwdZ * 8.2f
+                }
+                ReplayCamera.FRONT -> {
+                    tx = pX + fwdX * 7.8f + rightX * 1.4f; ty = pY + 1.8f; tz = pZ + fwdZ * 7.8f + rightZ * 1.4f
+                }
+                ReplayCamera.SIDE -> {
+                    tx = pX + rightX * 7.2f; ty = pY + 1.9f; tz = pZ + rightZ * 7.2f
+                }
+                ReplayCamera.WIDE -> {
+                    tx = pX + rightX * 16f - fwdX * 14f; ty = pY + 10.5f; tz = pZ + rightZ * 16f - fwdZ * 14f
+                }
+                ReplayCamera.IMPACT -> {
+                    val ang = elapsedTime * 0.65f
+                    tx = pX + sin(ang) * 5.8f; ty = pY + 2.4f; tz = pZ + cos(ang) * 5.8f
+                }
+            }
+            camX += (tx - camX) * follow
+            camY += (ty - camY) * follow
+            camZ += (tz - camZ) * follow
+            lookX = pX
+            lookY = pY + 0.9f
+            lookZ = pZ
+            return
+        }
+
         if (tourMode) {
             tourTime += dt
             val pose = MovieTourPath.sample(tourTime)
@@ -1469,73 +1732,77 @@ class CityRenderer(
 
         if (inMenu) {
             menuOrbitAngle += dt * 0.24f
-            val dist = 6.9f
-            val tx = physics.posX + sin(menuOrbitAngle) * dist
-            val tz = physics.posZ + cos(menuOrbitAngle) * dist
-            val ty = physics.posY + 2.1f + sin(menuOrbitAngle * 0.6f) * 0.35f
+            val dist = if (car.category == VehicleCategory.LUXURY_SUV) 7.8f else 6.9f
+            val tx = pX + sin(menuOrbitAngle) * dist
+            val tz = pZ + cos(menuOrbitAngle) * dist
+            val ty = pY + 2.1f + sin(menuOrbitAngle * 0.6f) * 0.35f
             val follow = min(1f, 4.0f * dt)
             camX += (tx - camX) * follow
             camY += (ty - camY) * follow
             camZ += (tz - camZ) * follow
-            lookX = physics.posX
-            lookY = physics.posY + 0.78f
-            lookZ = physics.posZ
+            lookX = pX
+            lookY = pY + 0.78f + car.rideHeight
+            lookZ = pZ
             return
         }
 
-        val fwdX = sin(physics.heading)
-        val fwdZ = cos(physics.heading)
-        val rightX = -cos(physics.heading)
-        val rightZ = sin(physics.heading)
+        val fwdX = sin(pHeading)
+        val fwdZ = cos(pHeading)
+        val rightX = -cos(pHeading)
+        val rightZ = sin(pHeading)
 
         when (cameraView) {
             CameraView.CHASE -> {
-                val tx = physics.posX - fwdX * 7.8f + rightX * (physics.rollVisual * 3.2f)
-                val ty = physics.posY + 3.05f
-                val tz = physics.posZ - fwdZ * 7.8f + rightZ * (physics.rollVisual * 3.2f)
+                val tx = pX - fwdX * 7.8f + rightX * (pRoll * 3.2f)
+                val ty = pY + 3.05f + car.rideHeight * 1.4f
+                val tz = pZ - fwdZ * 7.8f + rightZ * (pRoll * 3.2f)
                 val follow = min(1f, 8.2f * dt)
                 camX += (tx - camX) * follow
                 camY += (ty - camY) * follow
                 camZ += (tz - camZ) * follow
-                lookX = physics.posX + fwdX * 5.5f
-                lookY = physics.posY + 1.05f
-                lookZ = physics.posZ + fwdZ * 5.5f
+                lookX = pX + fwdX * 5.5f
+                lookY = pY + 1.05f + car.rideHeight
+                lookZ = pZ + fwdZ * 5.5f
             }
             CameraView.HOOD -> {
-                camX = physics.posX + fwdX * 0.65f
-                camY = physics.posY + 0.96f
-                camZ = physics.posZ + fwdZ * 0.65f
-                lookX = physics.posX + fwdX * 26f
-                lookY = physics.posY + 0.85f
-                lookZ = physics.posZ + fwdZ * 26f
+                camX = pX + fwdX * 0.65f
+                camY = pY + 0.96f + car.rideHeight * 1.5f
+                camZ = pZ + fwdZ * 0.65f
+                lookX = pX + fwdX * 26f
+                lookY = pY + 0.85f + car.rideHeight * 1.2f
+                lookZ = pZ + fwdZ * 26f
             }
             CameraView.COCKPIT -> {
-                val driverOff = 0.385f
-                camX = physics.posX + rightX * driverOff - fwdX * 0.08f
-                camY = physics.posY + 0.90f
-                camZ = physics.posZ + rightZ * driverOff - fwdZ * 0.08f
-                lookX = physics.posX + rightX * (driverOff - 0.06f) + fwdX * 2.8f
-                lookY = physics.posY + 0.72f
-                lookZ = physics.posZ + rightZ * (driverOff - 0.06f) + fwdZ * 2.8f
+                val driverOff = -car.cockpitDriverX
+                val eyeY = car.cockpitEyeY + car.rideHeight
+                camX = pX + rightX * driverOff + fwdX * car.cockpitEyeFwd
+                camY = pY + eyeY
+                camZ = pZ + rightZ * driverOff + fwdZ * car.cockpitEyeFwd
+                lookX = pX + rightX * (driverOff * 0.92f) + fwdX * 2.8f
+                lookY = pY + eyeY - 0.16f
+                lookZ = pZ + rightZ * (driverOff * 0.92f) + fwdZ * 2.8f
             }
             CameraView.CINEMA -> {
                 cinemaAngle += dt * 0.28f
                 val dist = 16.5f
-                val tx = physics.posX + sin(physics.heading + 0.65f + cinemaAngle * 0.35f) * dist
-                val tz = physics.posZ + cos(physics.heading + 0.65f + cinemaAngle * 0.35f) * dist
-                val ty = physics.posY + 4.4f + sin(cinemaAngle) * 1.4f
+                val tx = pX + sin(pHeading + 0.65f + cinemaAngle * 0.35f) * dist
+                val tz = pZ + cos(pHeading + 0.65f + cinemaAngle * 0.35f) * dist
+                val ty = pY + 4.4f + sin(cinemaAngle) * 1.4f
                 val follow = min(1f, 3.8f * dt)
                 camX += (tx - camX) * follow
                 camY += (ty - camY) * follow
                 camZ += (tz - camZ) * follow
-                lookX = physics.posX
-                lookY = physics.posY + 0.9f
-                lookZ = physics.posZ
+                lookX = pX
+                lookY = pY + 0.9f
+                lookZ = pZ
             }
         }
     }
 
-    private fun updateParticles(dt: Float, quality: GraphicsQuality) {
+    private fun updateParticles(
+        dt: Float, quality: GraphicsQuality,
+        pX: Float, pY: Float, pZ: Float, pHeading: Float, pNitro: Boolean,
+    ) {
         val cap = quality.maxRainStreaks
         val targetCount = (180 + (rainIntensity * (cap - 180).coerceAtLeast(0).toFloat()).toInt()).coerceIn(180, cap)
         activeRainCount = targetCount
@@ -1544,9 +1811,9 @@ class CityRenderer(
         val slantZ = 0.06f + rainIntensity * 0.12f
         val streakLen = 0.85f + rainIntensity * 1.35f
         val alphaBase = 0.16f + rainIntensity * 0.26f
-        val rainCenterX = if (tourMode) camX else physics.posX
-        val rainCenterY = if (tourMode) (camY - 12f).coerceAtLeast(0f) else physics.posY
-        val rainCenterZ = if (tourMode) camZ else physics.posZ
+        val rainCenterX = if (tourMode) camX else pX
+        val rainCenterY = if (tourMode) (camY - 12f).coerceAtLeast(0f) else pY
+        val rainCenterZ = if (tourMode) camZ else pZ
 
         for (i in 0 until activeRainCount) {
             val rx = rainSeeds[i * 4]
@@ -1569,19 +1836,34 @@ class CityRenderer(
         }
         rainBuf.clear(); rainBuf.put(rainVerts, 0, activeRainCount * 14); rainBuf.position(0)
 
-        val fwdX = sin(physics.heading); val fwdZ = cos(physics.heading)
-        val rightX = -cos(physics.heading); val rightZ = sin(physics.heading)
+        // Emit crisp orange/white collision spark burst whenever an impact occurs
+        if (pendingSparkBurst) {
+            pendingSparkBurst = false
+            val count = (26 + sparkBurstStrength * 44f).toInt().coerceAtMost(sparkCount)
+            for (i in 0 until count) {
+                sparkPos[i * 3] = sparkBurstX + (rng.nextFloat() - 0.5f) * 0.5f
+                sparkPos[i * 3 + 1] = sparkBurstY + rng.nextFloat() * 0.35f
+                sparkPos[i * 3 + 2] = sparkBurstZ + (rng.nextFloat() - 0.5f) * 0.5f
+                sparkVel[i * 3] = (rng.nextFloat() - 0.5f) * 18f * sparkBurstStrength
+                sparkVel[i * 3 + 1] = 2.8f + rng.nextFloat() * 7.2f * sparkBurstStrength
+                sparkVel[i * 3 + 2] = (rng.nextFloat() - 0.5f) * 18f * sparkBurstStrength
+                sparkLife[i] = 0.55f + rng.nextFloat() * 0.55f
+            }
+        }
+
+        val fwdX = sin(pHeading); val fwdZ = cos(pHeading)
+        val rightX = -cos(pHeading); val rightZ = sin(pHeading)
         for (i in 0 until sparkCount) {
-            var life = sparkLife[i] - dt * 2.3f
+            var life = sparkLife[i] - dt * 2.1f
             if (life <= 0f) {
-                if (physics.isDrifting || physics.nitroActive) {
+                if (physics.isDrifting || pNitro) {
                     val side = if (i % 2 == 0) -0.92f else 0.92f
-                    sparkPos[i * 3] = physics.posX - fwdX * 1.65f + rightX * side
-                    sparkPos[i * 3 + 1] = physics.posY + 0.16f
-                    sparkPos[i * 3 + 2] = physics.posZ - fwdZ * 1.65f + rightZ * side
-                    sparkVel[i * 3] = -fwdX * 9f + (rng.nextFloat() - 0.5f) * 6.5f
+                    sparkPos[i * 3] = pX - fwdX * 1.95f + rightX * side * (if (pNitro) 0.5f else 1f)
+                    sparkPos[i * 3 + 1] = pY + 0.20f
+                    sparkPos[i * 3 + 2] = pZ - fwdZ * 1.95f + rightZ * side * (if (pNitro) 0.5f else 1f)
+                    sparkVel[i * 3] = -fwdX * (if (pNitro) 16f else 9f) + (rng.nextFloat() - 0.5f) * 6.5f
                     sparkVel[i * 3 + 1] = 1.4f + rng.nextFloat() * 3.6f
-                    sparkVel[i * 3 + 2] = -fwdZ * 9f + (rng.nextFloat() - 0.5f) * 6.5f
+                    sparkVel[i * 3 + 2] = -fwdZ * (if (pNitro) 16f else 9f) + (rng.nextFloat() - 0.5f) * 6.5f
                     life = 0.45f + rng.nextFloat() * 0.55f
                 } else {
                     life = 0f
@@ -1595,7 +1877,7 @@ class CityRenderer(
                 sparkPos[i * 3 + 2] += sparkVel[i * 3 + 2] * dt
                 sparkVel[i * 3 + 1] -= 7.5f * dt
                 val x = sparkPos[i * 3]; val y = sparkPos[i * 3 + 1]; val z = sparkPos[i * 3 + 2]
-                val isNitro = physics.nitroActive
+                val isNitro = pNitro
                 val sr = if (isNitro) 0.35f else 1.0f
                 val sg = if (isNitro) 0.95f else 0.65f
                 val sb = if (isNitro) 1.0f else 0.20f
@@ -1986,6 +2268,7 @@ class CityRenderer(
             uniform float uClipBelowY;
             uniform vec3 uCarPos;
             uniform vec2 uCarFwd;
+            uniform vec3 uTint;
             varying vec3 vWorldPos;
             varying vec3 vNrm;
             varying vec3 vCol;
@@ -2133,7 +2416,7 @@ class CityRenderer(
                 // Albedo variation driven by world-scale layered noise (breaks flat solid colors)
                 float albedoVar = 1.0 + (nBase - 0.5) * (0.30 * isConcrete + 0.28 * isFoliage + 0.18 * isFabric + 0.12 * isMetal)
                     + (nMacro - 0.5) * 0.24 * isConcrete;
-                vec3 albedo = vCol * albedoVar;
+                vec3 albedo = vCol * uTint * albedoVar;
 
                 // 3. Per-material roughness mapping (wet rain lowers upward surface roughness naturally)
                 float rainExpose = uRainIntensity * smoothstep(0.15, 0.85, geomN.y) * (1.0 - isEmissive);

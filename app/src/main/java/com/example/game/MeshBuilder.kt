@@ -611,63 +611,90 @@ object CityAndCarMeshes {
         g.activeMaterial = MaterialId.CONCRETE
     }
 
-    /** Sculpted aerodynamic sports car exterior + cockpit shell parameterized by [CarSpec]. */
+    /** Distinct sculpted exterior + interior per [CarSpec] category (including SUV, Formula F1, and RHD GT). */
     fun buildPlayerCarBody(car: CarSpec = CarSpec.KAZE_GTX): GlMesh {
+        return when (car.category) {
+            VehicleCategory.LUXURY_SUV -> buildLuxurySuvBody(car)
+            VehicleCategory.FORMULA -> buildFormulaBody(car)
+            else -> buildSportsCarBody(car)
+        }
+    }
+
+    private fun buildSportsCarBody(car: CarSpec): GlMesh {
         val g = GeometryBatch(24576)
         g.activeMaterial = MaterialId.PAINT
         val br = car.bodyR; val bg = car.bodyG; val bb = car.bodyB
         val ar = car.accentR; val ag = car.accentG; val ab = car.accentB
+        val isExotic = car.category == VehicleCategory.EXOTIC
+        val isHyper = car.category == VehicleCategory.HYPERCAR
+        val isBritish = car.category == VehicleCategory.BRITISH_GT
 
-        // Lower wide sculpted tub chassis (slightly tapered waist for sporty stance)
+        // Lower wide sculpted tub chassis
         g.addTaperedBox(0f, 0.16f, 0f, 1.98f, 4.44f, 2.08f, 4.30f, 0.34f, br * 0.90f, bg * 0.90f, bb * 0.90f)
-        // Sloped aerodynamic front hood wedge curving smoothly to the nose cone
-        g.addTaperedBox(0f, 0.46f, 1.48f, 1.90f, 1.44f, 1.62f, 1.02f, 0.22f, br, bg, bb, topOffsetZ = -0.18f)
-        // Center carbon hood intake vent
-        g.addTaperedBox(0f, 0.64f, 1.44f, 0.54f, 0.42f, 0.42f, 0.28f, 0.04f, 0.025f, 0.03f, 0.042f)
-        // Muscular sculpted rear haunches tapering cleanly into the fastback decklid
+        // Sloped aerodynamic front hood wedge
+        val hoodDrop = if (isExotic || isHyper) 0.42f else 0.46f
+        g.addTaperedBox(0f, hoodDrop, 1.48f, 1.90f, 1.44f, 1.62f, 1.02f, 0.22f, br, bg, bb, topOffsetZ = -0.18f)
+        // Hood intake vent / aero duct
+        g.addTaperedBox(0f, hoodDrop + 0.18f, 1.44f, if (isHyper) 0.72f else 0.54f, 0.42f, 0.42f, 0.28f, 0.04f, 0.025f, 0.03f, 0.042f)
+        // Muscular sculpted rear haunches
         g.addTaperedBox(0f, 0.48f, -1.46f, 2.08f, 1.48f, 1.76f, 1.22f, 0.36f, br, bg, bb, topOffsetZ = 0.12f)
-        // Sculpted wide fender flares above front & rear arches
         for (s in floatArrayOf(-1f, 1f)) {
             g.addTaperedBox(s * 0.96f, 0.48f, 1.36f, 0.22f, 0.88f, 0.16f, 0.62f, 0.20f, br * 1.06f, bg * 1.06f, bb * 1.06f)
             g.addTaperedBox(s * 0.98f, 0.52f, -1.34f, 0.24f, 0.96f, 0.18f, 0.66f, 0.24f, br * 1.06f, bg * 1.06f, bb * 1.06f)
         }
-        // Sculpted side doors leaving cockpit open for Interior / Cockpit camera
+        // Sculpted side doors leaving cockpit open
         g.addTaperedBox(-0.92f, 0.36f, 0.05f, 0.18f, 1.72f, 0.13f, 1.56f, 0.42f, br * 0.93f, bg * 0.93f, bb * 0.93f)
         g.addTaperedBox(0.92f, 0.36f, 0.05f, 0.18f, 1.72f, 0.13f, 1.56f, 0.42f, br * 0.93f, bg * 0.93f, bb * 0.93f)
-        // Carbon front splitter + glowing accent leading blade + corner aero canards
+        // Front splitter + accent blade
         g.addTaperedBox(0f, 0.11f, 2.24f, 2.08f, 0.28f, 1.96f, 0.20f, 0.05f, 0.03f, 0.035f, 0.045f)
         g.addBox(0f, 0.13f, 2.38f, 1.96f, 0.034f, 0.04f, ar, ag, ab, em = 1.65f)
-        // Carbon side skirts + glowing rocker strips & subtle underglow rim
+        // Side skirts + glowing rocker strips + intakes
         for (s in floatArrayOf(-1f, 1f)) {
             g.addBox(s * 0.99f, 0.14f, 0.0f, 0.08f, 0.05f, 1.88f, 0.03f, 0.035f, 0.045f)
             g.addBox(s * 1.04f, 0.155f, 0.0f, 0.02f, 0.035f, 1.68f, ar, ag, ab, em = 1.55f)
             g.addBox(s * 0.88f, 0.105f, 0.0f, 0.04f, 0.02f, 1.84f, ar, ag, ab, em = 1.35f)
             g.addBeam(s * 0.98f, 0.32f, -0.58f, s * 1.01f, 0.68f, -0.88f, 0.032f, ar, ag, ab, em = 1.25f)
+            if (isExotic || isBritish) {
+                // Sculpted side air intake blade
+                g.addBox(s * 1.01f, 0.50f, -0.96f, 0.08f, 0.28f, 0.52f, 0.03f, 0.035f, 0.045f)
+            }
         }
-        // Tapered sleek coupe roof canopy + swept A/C pillars (clear open windshield & side windows!)
-        g.addTaperedBox(0f, 1.115f, -0.18f, 1.18f, 1.06f, 1.04f, 0.88f, 0.055f, br * 0.88f, bg * 0.88f, bb * 0.88f)
+        // Roof canopy + optional hypercar dorsal scoop
+        val roofY = if (isHyper || isExotic) 1.08f else 1.115f
+        g.addTaperedBox(0f, roofY, -0.18f, 1.18f, 1.06f, 1.04f, 0.88f, 0.055f, br * 0.88f, bg * 0.88f, bb * 0.88f)
+        if (isHyper) {
+            g.addTaperedBox(0f, roofY + 0.05f, -0.55f, 0.28f, 0.65f, 0.14f, 0.45f, 0.11f, 0.04f, 0.045f, 0.06f)
+            g.addBox(0f, roofY + 0.08f, -1.25f, 0.05f, 0.26f, 1.05f, 0.04f, 0.045f, 0.06f)
+        }
         for (s in floatArrayOf(-1f, 1f)) {
-            g.addQuad(s * 0.72f, 0.75f, 0.90f, s * 0.64f, 0.75f, 0.90f, s * 0.54f, 1.13f, 0.30f, s * 0.61f, 1.13f, 0.30f, br, bg, bb)
-            g.addQuad(s * 0.60f, 1.13f, -0.66f, s * 0.52f, 1.13f, -0.66f, s * 0.68f, 0.80f, -1.55f, s * 0.80f, 0.80f, -1.55f, br, bg, bb)
+            g.addQuad(s * 0.72f, 0.75f, 0.90f, s * 0.64f, 0.75f, 0.90f, s * 0.54f, roofY + 0.015f, 0.30f, s * 0.61f, roofY + 0.015f, 0.30f, br, bg, bb)
+            g.addQuad(s * 0.60f, roofY + 0.015f, -0.66f, s * 0.52f, roofY + 0.015f, -0.66f, s * 0.68f, 0.80f, -1.55f, s * 0.80f, 0.80f, -1.55f, br, bg, bb)
             g.addTaperedBox(s * 1.07f, 0.78f, 0.56f, 0.19f, 0.14f, 0.14f, 0.10f, 0.09f, br, bg, bb, topOffsetX = -s * 0.02f)
             g.activeMaterial = MaterialId.GLASS
             g.addBox(s * 1.07f, 0.82f, 0.495f, 0.14f, 0.065f, 0.015f, 0.80f, 0.90f, 1.0f, em = 0.25f)
             g.activeMaterial = MaterialId.PAINT
             g.addBox(s * 1.08f, 0.825f, 0.63f, 0.15f, 0.02f, 0.015f, ar, ag, ab, em = 1.6f)
         }
-        // Floating angled twin-strut GT rear wing + sculpted endplates
-        g.addTaperedBox(0f, 1.02f, -2.08f, 1.90f, 0.28f, 1.84f, 0.20f, 0.048f, 0.03f, 0.035f, 0.045f, topOffsetZ = -0.04f)
-        for (s in floatArrayOf(-1f, 1f)) {
-            g.addBeam(s * 0.34f, 0.78f, -1.94f, s * 0.30f, 1.04f, -2.08f, 0.032f, 0.035f, 0.04f, 0.05f)
-            g.addTaperedBox(s * 0.95f, 0.95f, -2.08f, 0.028f, 0.36f, 0.024f, 0.26f, 0.19f, br, bg, bb)
-            g.addBox(s * 0.968f, 1.04f, -2.25f, 0.015f, 0.15f, 0.025f, ar, ag, ab, em = 1.55f)
+        // Category-specific rear aero wing
+        val wingY = when {
+            isHyper -> 1.12f
+            isExotic -> 0.98f
+            isBritish -> 0.90f
+            else -> 1.02f
         }
-        // Split glowing DRL blades & twin white LED headlight projectors
+        val wingWidth = if (isBritish) 1.68f else if (isHyper) 2.02f else 1.90f
+        g.addTaperedBox(0f, wingY, -2.08f, wingWidth, 0.28f, wingWidth - 0.06f, 0.20f, 0.048f, 0.03f, 0.035f, 0.045f, topOffsetZ = -0.04f)
         for (s in floatArrayOf(-1f, 1f)) {
-            g.addBox(s * 0.64f, 0.50f, 2.22f, 0.44f, 0.028f, 0.04f, ar, ag, ab, em = 2.0f)
-            g.addBox(s * 0.64f, 0.45f, 2.22f, 0.36f, 0.038f, 0.04f, 0.96f, 0.98f, 1.0f, em = 2.2f)
+            g.addBeam(s * 0.34f, 0.78f, -1.94f, s * 0.30f, wingY + 0.02f, -2.08f, 0.032f, 0.035f, 0.04f, 0.05f)
+            g.addTaperedBox(s * (wingWidth * 0.5f), wingY - 0.07f, -2.08f, 0.028f, 0.36f, 0.024f, 0.26f, 0.19f, br, bg, bb)
+            g.addBox(s * (wingWidth * 0.5f + 0.018f), wingY + 0.02f, -2.25f, 0.015f, 0.15f, 0.025f, ar, ag, ab, em = 1.55f)
         }
-        // Full-width glowing crimson rear taillight bar + rain light + quad exhausts + angled diffuser fins
+        // Headlights
+        for (s in floatArrayOf(-1f, 1f)) {
+            g.addBox(s * 0.64f, hoodDrop + 0.04f, 2.22f, 0.44f, 0.028f, 0.04f, ar, ag, ab, em = 2.0f)
+            g.addBox(s * 0.64f, hoodDrop - 0.01f, 2.22f, 0.36f, 0.038f, 0.04f, 0.96f, 0.98f, 1.0f, em = 2.2f)
+        }
+        // Taillight bar + rain light + exhausts + diffuser
         g.addBox(0f, 0.62f, -2.22f, 1.82f, 0.065f, 0.05f, 1.0f, 0.08f, 0.20f, em = 2.2f)
         g.addBox(0f, 0.22f, -2.21f, 0.05f, 0.13f, 0.03f, 1.0f, 0.08f, 0.20f, em = 2.0f)
         for (ex in floatArrayOf(-0.52f, -0.40f, 0.40f, 0.52f)) {
@@ -677,124 +704,321 @@ object CityAndCarMeshes {
             g.addTaperedBox(fx, 0.11f, -2.14f, 0.032f, 0.26f, 0.024f, 0.16f, 0.15f, 0.025f, 0.03f, 0.04f)
         }
 
-        // Full Cockpit Interior (visible from outside & detailed for Inside camera!)
+        // Distinct per-car interior placed around car.cockpitDriverX (supports LHD & RHD!)
+        addSportsInterior(g, car)
+        return g.build()
+    }
+
+    private fun addSportsInterior(g: GeometryBatch, car: CarSpec) {
         g.activeMaterial = MaterialId.CONCRETE
-        val dx = -0.385f
+        val dx = car.cockpitDriverX
+        val dar = car.dashAccentR; val dag = car.dashAccentG; val dab = car.dashAccentB
         g.addBox(0f, 0.20f, 0.0f, 1.52f, 0.06f, 1.66f, 0.03f, 0.035f, 0.045f)
         g.addBox(0f, 0.54f, -0.78f, 1.52f, 0.66f, 0.08f, 0.03f, 0.035f, 0.045f)
         g.addBox(0f, 0.42f, 0.12f, 0.26f, 0.36f, 1.32f, 0.04f, 0.045f, 0.06f)
+        // Infotainment center screen
         g.addBox(0f, 0.72f, 0.44f, 0.29f, 0.18f, 0.03f, 0.03f, 0.035f, 0.045f)
-        g.addBox(0f, 0.72f, 0.42f, 0.25f, 0.14f, 0.015f, ar * 0.6f, ag * 0.85f, ab, em = 1.25f)
+        g.addBox(0f, 0.72f, 0.42f, 0.25f, 0.14f, 0.015f, dar * 0.6f, dag * 0.85f, dab, em = 1.25f)
         g.addBox(-0.04f, 0.75f, 0.408f, 0.10f, 0.018f, 0.01f, 1.0f, 0.55f, 0.10f, em = 1.6f)
+        // Dashboard cowl & driver binnacle positioned on driver side
         g.addBox(0f, 0.68f, 0.68f, 1.56f, 0.24f, 0.38f, 0.035f, 0.04f, 0.052f)
         g.addBox(dx, 0.82f, 0.52f, 0.38f, 0.05f, 0.20f, 0.03f, 0.035f, 0.045f)
         g.addBox(dx, 0.74f, 0.48f, 0.34f, 0.125f, 0.02f, 0.03f, 0.035f, 0.045f)
-        g.addBox(dx, 0.74f, 0.466f, 0.30f, 0.095f, 0.012f, 0.08f, 0.86f, 1.0f, em = 1.35f)
+        g.addBox(dx, 0.74f, 0.466f, 0.30f, 0.095f, 0.012f, dar, dag, dab, em = 1.30f)
         for (k in 0 until 8) {
             val gx = dx - 0.105f + k * 0.030f
             val gy = 0.768f + sin(k / 7.0 * PI).toFloat() * 0.012f
             if (k >= 6) g.addBox(gx, gy, 0.456f, 0.022f, 0.014f, 0.008f, 1.0f, 0.32f, 0.08f, em = 1.9f)
-            else g.addBox(gx, gy, 0.456f, 0.022f, 0.012f, 0.008f, ar, ag, ab, em = 1.75f)
+            else g.addBox(gx, gy, 0.456f, 0.022f, 0.012f, 0.008f, dar, dag, dab, em = 1.75f)
         }
-        g.addBox(0.36f, 0.675f, 0.485f, 0.56f, 0.014f, 0.016f, ar, ag, ab, em = 1.5f)
+        // Passenger trim strip opposite driver side
+        val passX = if (dx < 0f) 0.36f else -0.36f
+        g.addBox(passX, 0.675f, 0.485f, 0.56f, 0.014f, 0.016f, dar, dag, dab, em = 1.5f)
         for (sx in floatArrayOf(dx, -dx)) {
             g.addBox(sx, 0.32f, -0.18f, 0.44f, 0.12f, 0.48f, 0.055f, 0.065f, 0.085f)
             g.addBox(sx, 0.60f, -0.44f, 0.44f, 0.52f, 0.12f, 0.055f, 0.065f, 0.085f)
             g.addBox(sx, 0.92f, -0.49f, 0.26f, 0.18f, 0.11f, 0.04f, 0.045f, 0.06f)
-            g.addBox(sx - 0.19f, 0.60f, -0.37f, 0.02f, 0.44f, 0.02f, ar, ag, ab, em = 1.15f)
-            g.addBox(sx + 0.19f, 0.60f, -0.37f, 0.02f, 0.44f, 0.02f, ar, ag, ab, em = 1.15f)
+            g.addBox(sx - 0.19f, 0.60f, -0.37f, 0.02f, 0.44f, 0.02f, dar, dag, dab, em = 1.15f)
+            g.addBox(sx + 0.19f, 0.60f, -0.37f, 0.02f, 0.44f, 0.02f, dar, dag, dab, em = 1.15f)
         }
-        // Interior rearview mirror
+        // Rearview mirror
         g.addBox(0f, 1.07f, 0.32f, 0.03f, 0.08f, 0.03f, 0.04f, 0.045f, 0.06f)
         g.addBox(0f, 1.02f, 0.29f, 0.22f, 0.055f, 0.025f, 0.04f, 0.045f, 0.06f)
         g.activeMaterial = MaterialId.GLASS
         g.addBox(0f, 1.02f, 0.274f, 0.19f, 0.040f, 0.008f, 0.78f, 0.88f, 0.98f, em = 0.25f)
+    }
+
+    /** Bold luxury off-road SUV silhouette with elevated stance, roof lightbar, wide arches & spare wheel. */
+    private fun buildLuxurySuvBody(car: CarSpec): GlMesh {
+        val g = GeometryBatch(24576)
+        val br = car.bodyR; val bg = car.bodyG; val bb = car.bodyB
+        val ar = car.accentR; val ag = car.accentG; val ab = car.accentB
+        val dar = car.dashAccentR; val dag = car.dashAccentG; val dab = car.dashAccentB
+
+        g.activeMaterial = MaterialId.PAINT
+        // High-clearance lower armored chassis
+        g.addBox(0f, 0.48f, 0f, 2.12f, 0.48f, 4.76f, br * 0.88f, bg * 0.88f, bb * 0.88f)
+        // Bold upright hood & radiator grille
+        g.addBox(0f, 0.96f, 1.54f, 2.02f, 0.42f, 1.60f, br, bg, bb)
+        g.addBox(0f, 0.84f, 2.38f, 1.38f, 0.46f, 0.08f, 0.05f, 0.055f, 0.07f)
+        g.addBox(0f, 0.86f, 2.42f, 1.24f, 0.05f, 0.03f, ar, ag, ab, em = 1.4f)
+        // Front skid plate / bullbar
+        g.activeMaterial = MaterialId.METAL
+        g.addBox(0f, 0.34f, 2.44f, 1.56f, 0.14f, 0.16f, 0.56f, 0.60f, 0.66f)
+        // Wide off-road fender flares
+        g.activeMaterial = MaterialId.CONCRETE
+        for (s in floatArrayOf(-1f, 1f)) {
+            g.addBox(s * 1.10f, 0.68f, 1.45f, 0.18f, 0.42f, 1.02f, 0.05f, 0.055f, 0.065f)
+            g.addBox(s * 1.10f, 0.68f, -1.42f, 0.18f, 0.42f, 1.06f, 0.05f, 0.055f, 0.065f)
+            g.addBox(s * 1.12f, 0.36f, 0f, 0.14f, 0.06f, 2.00f, 0.38f, 0.42f, 0.48f) // running board
+            g.addBox(s * 1.06f, 0.39f, 0f, 0.03f, 0.03f, 1.92f, ar, ag, ab, em = 1.35f)
+        }
+        // Tall SUV side doors & rear cargo quarter
+        g.activeMaterial = MaterialId.PAINT
+        for (s in floatArrayOf(-1f, 1f)) {
+            g.addBox(s * 0.99f, 0.92f, 0.02f, 0.16f, 0.52f, 1.80f, br * 0.94f, bg * 0.94f, bb * 0.94f)
+            g.addBox(s * 0.99f, 1.24f, -1.46f, 0.16f, 1.08f, 1.48f, br, bg, bb)
+            // A/B/C pillars
+            g.addBeam(s * 0.92f, 1.18f, 0.92f, s * 0.86f, 1.78f, 0.46f, 0.075f, br, bg, bb)
+            g.addBeam(s * 0.92f, 1.18f, -0.52f, s * 0.88f, 1.78f, -0.56f, 0.065f, 0.04f, 0.045f, 0.06f)
+            g.addBeam(s * 0.94f, 1.20f, -2.08f, s * 0.88f, 1.78f, -2.04f, 0.08f, br, bg, bb)
+        }
+        // Flat tall SUV roof + tinted rear & quarter glass + roof rack + glowing LED lightbar
+        g.addBox(0f, 1.80f, -0.68f, 1.82f, 0.09f, 2.74f, br * 0.92f, bg * 0.92f, bb * 0.92f)
+        g.activeMaterial = MaterialId.GLASS
+        g.addBox(0f, 1.50f, -2.14f, 1.66f, 0.48f, 0.05f, 0.08f, 0.14f, 0.22f)
+        for (s in floatArrayOf(-1f, 1f)) {
+            g.addBox(s * 0.94f, 1.48f, -1.32f, 0.04f, 0.46f, 1.24f, 0.08f, 0.14f, 0.22f)
+        }
+        g.activeMaterial = MaterialId.METAL
+        for (s in floatArrayOf(-0.82f, 0.82f)) {
+            g.addBox(s, 1.90f, -0.78f, 0.06f, 0.10f, 2.18f, 0.12f, 0.14f, 0.18f)
+        }
+        g.addBox(0f, 1.93f, -1.60f, 1.68f, 0.05f, 0.08f, 0.12f, 0.14f, 0.18f)
+        g.addBox(0f, 1.91f, 0.56f, 1.54f, 0.07f, 0.08f, 0.98f, 0.98f, 1.0f, em = 2.0f)
+        // Rear cargo wall + tailgate spare wheel
+        g.activeMaterial = MaterialId.PAINT
+        g.addBox(0f, 0.88f, -2.26f, 2.02f, 0.88f, 0.16f, br, bg, bb)
+        g.activeMaterial = MaterialId.CONCRETE
+        g.addPrism(0f, 0.96f, -2.42f, 0.44f, 0.44f, 0.24f, 10, 0.04f, 0.045f, 0.055f)
+        // Lights
+        g.activeMaterial = MaterialId.EMISSIVE
+        for (s in floatArrayOf(-1f, 1f)) {
+            g.addBox(s * 0.78f, 0.92f, 2.40f, 0.34f, 0.14f, 0.06f, 1.0f, 0.98f, 0.94f, em = 2.2f)
+            g.addBox(s * 0.82f, 0.94f, -2.38f, 0.18f, 0.46f, 0.05f, 1.0f, 0.12f, 0.18f, em = 2.1f)
+        }
+        // Luxury elevated SUV interior with twin wide cockpit displays
+        g.activeMaterial = MaterialId.CONCRETE
+        val dx = car.cockpitDriverX
+        g.addBox(0f, 0.62f, 0.0f, 1.72f, 0.08f, 1.90f, 0.06f, 0.055f, 0.05f)
+        g.addBox(0f, 1.12f, 0.78f, 1.76f, 0.30f, 0.42f, 0.08f, 0.065f, 0.055f)
+        g.addBox(dx * 0.5f, 1.24f, 0.58f, 0.96f, 0.16f, 0.03f, 0.04f, 0.04f, 0.05f)
+        g.addBox(dx * 0.5f, 1.24f, 0.56f, 0.90f, 0.12f, 0.015f, dar, dag, dab, em = 1.25f)
+        g.addBox(0f, 0.86f, 0.14f, 0.36f, 0.38f, 1.38f, 0.08f, 0.065f, 0.055f)
+        for (sx in floatArrayOf(dx, -dx)) {
+            g.addBox(sx, 0.82f, -0.18f, 0.52f, 0.16f, 0.52f, 0.12f, 0.09f, 0.07f)
+            g.addBox(sx, 1.14f, -0.46f, 0.52f, 0.56f, 0.14f, 0.12f, 0.09f, 0.07f)
+            g.addBox(sx, 1.50f, -0.48f, 0.30f, 0.20f, 0.12f, 0.09f, 0.07f, 0.06f)
+        }
         return g.build()
     }
 
-    /** Rotating flat-bottom steering wheel + driver's gloved hands gripping 9 and 3 o'clock! */
-    fun buildSteeringWheelWithHands(): GlMesh {
+    /** Sleek open-wheel Formula F1 racer with nose cone, multi-element front wing, halo bar, sidepods & GP rear wing. */
+    private fun buildFormulaBody(car: CarSpec): GlMesh {
+        val g = GeometryBatch(24576)
+        val br = car.bodyR; val bg = car.bodyG; val bb = car.bodyB
+        val ar = car.accentR; val ag = car.accentG; val ab = car.accentB
+        val dar = car.dashAccentR; val dag = car.dashAccentG; val dab = car.dashAccentB
+
+        g.activeMaterial = MaterialId.PAINT
+        // Narrow central carbon monocoque + nose cone
+        g.addTaperedBox(0f, 0.18f, 0.10f, 0.72f, 3.20f, 0.62f, 2.80f, 0.34f, br, bg, bb)
+        g.addTaperedBox(0f, 0.18f, 1.98f, 0.52f, 1.44f, 0.24f, 1.18f, 0.22f, br, bg, bb, topOffsetZ = -0.16f)
+        g.addBox(0f, 0.22f, 2.68f, 0.24f, 0.08f, 0.16f, ar, ag, ab, em = 1.65f)
+        // Multi-element wide front wing + endplates
+        g.addBox(0f, 0.12f, 2.48f, 2.02f, 0.05f, 0.44f, 0.04f, 0.045f, 0.06f)
+        g.addBox(0f, 0.20f, 2.38f, 1.96f, 0.04f, 0.20f, ar, ag, ab, em = 1.15f)
+        for (s in floatArrayOf(-1f, 1f)) {
+            g.addBox(s * 1.02f, 0.24f, 2.44f, 0.04f, 0.32f, 0.52f, br, bg, bb)
+            g.addBox(s * 1.05f, 0.34f, 2.44f, 0.02f, 0.06f, 0.46f, ar, ag, ab, em = 1.65f)
+        }
+        // Sculpted aero sidepods & floor plank
+        g.addBox(0f, 0.10f, -0.36f, 1.72f, 0.04f, 2.18f, 0.03f, 0.035f, 0.045f)
+        for (s in floatArrayOf(-1f, 1f)) {
+            g.addTaperedBox(s * 0.62f, 0.16f, -0.46f, 0.56f, 1.72f, 0.44f, 1.38f, 0.34f, br, bg, bb)
+            g.addBox(s * 0.89f, 0.30f, -0.46f, 0.03f, 0.05f, 1.48f, ar, ag, ab, em = 1.5f)
+            // Exposed suspension wishbones
+            g.addBeam(s * 0.32f, 0.30f, 1.42f, s * 0.96f, 0.34f, 1.42f, 0.035f, 0.14f, 0.16f, 0.20f)
+            g.addBeam(s * 0.32f, 0.26f, -1.46f, s * 0.96f, 0.34f, -1.46f, 0.040f, 0.14f, 0.16f, 0.20f)
+        }
+        // Overhead roll hoop airbox + dorsal shark fin
+        g.addTaperedBox(0f, 0.52f, -0.68f, 0.48f, 0.88f, 0.26f, 0.62f, 0.44f, br, bg, bb)
+        g.addBox(0f, 0.66f, -1.32f, 0.05f, 0.36f, 1.16f, ar, ag, ab, em = 0.85f)
+        // Titanium Halo cockpit protection bar + slim aero glass windscreen visor
+        g.activeMaterial = MaterialId.METAL
+        g.addBeam(0f, 0.52f, 0.48f, 0f, 0.78f, 0.16f, 0.038f, 0.24f, 0.26f, 0.30f)
+        g.addBeam(0f, 0.78f, 0.16f, -0.30f, 0.62f, -0.48f, 0.036f, 0.24f, 0.26f, 0.30f)
+        g.addBeam(0f, 0.78f, 0.16f, 0.30f, 0.62f, -0.48f, 0.036f, 0.24f, 0.26f, 0.30f)
+        g.activeMaterial = MaterialId.GLASS
+        g.addTaperedBox(0f, 0.52f, 0.40f, 0.52f, 0.22f, 0.44f, 0.10f, 0.10f, 0.14f, 0.24f, 0.36f, topOffsetZ = -0.06f)
+        // Tall double-plane DRS rear wing + rain light
+        g.activeMaterial = MaterialId.PAINT
+        g.addBox(0f, 0.86f, -2.14f, 1.48f, 0.05f, 0.38f, 0.035f, 0.04f, 0.055f)
+        g.addBox(0f, 0.98f, -2.22f, 1.48f, 0.045f, 0.22f, ar, ag, ab, em = 1.15f)
+        for (s in floatArrayOf(-0.74f, 0.74f)) {
+            g.addBox(s, 0.68f, -2.16f, 0.04f, 0.64f, 0.46f, br, bg, bb)
+        }
+        g.addBeam(0f, 0.36f, -1.94f, 0f, 0.86f, -2.14f, 0.04f, 0.14f, 0.16f, 0.20f)
+        g.activeMaterial = MaterialId.EMISSIVE
+        g.addBox(0f, 0.28f, -2.24f, 0.08f, 0.18f, 0.05f, 1.0f, 0.08f, 0.14f, em = 2.5f)
+        // Center cockpit seat & slim dash LED display
+        g.activeMaterial = MaterialId.CONCRETE
+        g.addBox(0f, 0.28f, -0.22f, 0.42f, 0.10f, 0.56f, 0.05f, 0.055f, 0.07f)
+        g.addBox(0f, 0.54f, 0.28f, 0.32f, 0.09f, 0.02f, dar, dag, dab, em = 1.45f)
+        return g.build()
+    }
+
+    /** Distinct rotating steering wheel + driver's gloved hands customized per [CarSpec]. */
+    fun buildSteeringWheelWithHands(car: CarSpec = CarSpec.KAZE_GTX): GlMesh {
         val g = GeometryBatch(4096)
+        val ar = car.dashAccentR; val ag = car.dashAccentG; val ab = car.dashAccentB
+
+        if (car.category == VehicleCategory.FORMULA) {
+            // F1 butterfly carbon yoke with integrated telemetry screen & shift LEDs
+            g.addBox(0f, 0f, 0f, 0.24f, 0.14f, 0.032f, 0.045f, 0.05f, 0.065f)
+            g.addBox(0f, 0.015f, -0.020f, 0.13f, 0.072f, 0.012f, ar, ag, ab, em = 1.45f)
+            for (k in 0 until 7) {
+                val lx = -0.06f + k * 0.02f
+                val lr = if (k >= 5) 1.0f else if (k >= 3) 1.0f else 0.1f
+                val lg = if (k >= 5) 0.12f else if (k >= 3) 0.85f else 1.0f
+                val lb = if (k >= 5) 0.16f else 0.25f
+                g.addBox(lx, 0.062f, -0.020f, 0.014f, 0.010f, 0.008f, lr, lg, lb, em = 2.0f)
+            }
+            for (s in floatArrayOf(-1f, 1f)) {
+                g.addBox(s * 0.135f, 0f, 0f, 0.046f, 0.135f, 0.036f, 0.08f, 0.09f, 0.11f)
+                g.addBox(s * 0.140f, 0.006f, -0.022f, 0.052f, 0.080f, 0.058f, 0.10f, 0.11f, 0.14f)
+                g.addBox(s * 0.180f, -0.045f, -0.14f, 0.068f, 0.064f, 0.24f, 0.06f, 0.07f, 0.095f)
+            }
+            return g.build()
+        }
+
+        val isSuv = car.category == VehicleCategory.LUXURY_SUV
         val segs = 28
-        val rx = 0.168f
-        val ry = 0.158f
-        val tubeR = 0.021f
+        val rx = if (isSuv) 0.186f else 0.168f
+        val ry = if (isSuv) 0.180f else 0.158f
+        val tubeR = if (isSuv) 0.023f else 0.021f
         for (i in 0 until segs) {
             val a0 = (2.0 * PI * i / segs).toFloat()
             val a1 = (2.0 * PI * (i + 1) / segs).toFloat()
             var x0 = cos(a0) * rx; var y0 = sin(a0) * ry
             var x1 = cos(a1) * rx; var y1 = sin(a1) * ry
-            if (y0 < -0.118f) y0 = -0.118f
-            if (y1 < -0.118f) y1 = -0.118f
-            if (y0 > 0.142f) y0 = 0.142f
-            if (y1 > 0.142f) y1 = 0.142f
-            val isTop = y0 > 0.132f && absOf(x0) < 0.032f
-            val r = if (isTop) 0.0f else 0.055f
-            val gg = if (isTop) 0.95f else 0.065f
-            val b = if (isTop) 1.0f else 0.082f
+            if (!isSuv) {
+                if (y0 < -0.118f) y0 = -0.118f
+                if (y1 < -0.118f) y1 = -0.118f
+                if (y0 > 0.142f) y0 = 0.142f
+                if (y1 > 0.142f) y1 = 0.142f
+            }
+            val isTop = y0 > (ry * 0.82f) && absOf(x0) < 0.032f
+            val r = if (isTop) ar else if (isSuv) 0.16f else 0.055f
+            val gg = if (isTop) ag else if (isSuv) 0.12f else 0.065f
+            val b = if (isTop) ab else if (isSuv) 0.09f else 0.082f
             val em = if (isTop) 1.65f else 0f
             g.addBox((x0 + x1) * 0.5f, (y0 + y1) * 0.5f, 0f,
                 maxOf(tubeR * 1.9f, absOf(x1 - x0) + tubeR), maxOf(tubeR * 1.9f, absOf(y1 - y0) + tubeR), tubeR * 2.0f,
                 r, gg, b, em)
         }
-        // Three brushed aluminum spokes + clean center hub (no logo) + paddle shifters
-        g.addBox(-0.085f, -0.01f, 0.005f, 0.11f, 0.028f, 0.018f, 0.58f, 0.64f, 0.72f)
-        g.addBox(0.085f, -0.01f, 0.005f, 0.11f, 0.028f, 0.018f, 0.58f, 0.64f, 0.72f)
-        g.addBox(0f, -0.065f, 0.005f, 0.04f, 0.095f, 0.018f, 0.58f, 0.64f, 0.72f)
+        // Spokes & center hub
+        g.addBox(-0.088f, -0.01f, 0.005f, 0.115f, 0.028f, 0.018f, if (isSuv) 0.68f else 0.58f, if (isSuv) 0.60f else 0.64f, if (isSuv) 0.44f else 0.72f)
+        g.addBox(0.088f, -0.01f, 0.005f, 0.115f, 0.028f, 0.018f, if (isSuv) 0.68f else 0.58f, if (isSuv) 0.60f else 0.64f, if (isSuv) 0.44f else 0.72f)
+        g.addBox(0f, -0.068f, 0.005f, 0.042f, 0.095f, 0.018f, 0.58f, 0.64f, 0.72f)
         g.addBox(0f, -0.008f, -0.006f, 0.095f, 0.082f, 0.042f, 0.045f, 0.055f, 0.07f)
-        g.addBox(0f, -0.008f, -0.030f, 0.050f, 0.008f, 0.008f, 0.0f, 0.94f, 1.0f, em = 1.55f)
-        // Paddle shifters
+        g.addBox(0f, -0.008f, -0.030f, 0.050f, 0.008f, 0.008f, ar, ag, ab, em = 1.55f)
         g.addBox(-0.108f, 0.025f, 0.04f, 0.026f, 0.085f, 0.012f, 0.64f, 0.70f, 0.78f)
         g.addBox(0.108f, 0.025f, 0.04f, 0.026f, 0.085f, 0.012f, 0.64f, 0.70f, 0.78f)
-
-        // Driver's gloved hands gripping 9 o'clock & 3 o'clock + sleeves extending back toward shoulders!
+        // Driver's gloved hands gripping 9 and 3 o'clock
         for (s in floatArrayOf(-1f, 1f)) {
-            // Gloved palm & wrapped fingers around rim
-            g.addBox(s * 0.168f, 0.006f, -0.014f, 0.062f, 0.082f, 0.066f, 0.09f, 0.105f, 0.14f)
-            // Cyan knuckle accent seam on racing glove
-            g.addBox(s * 0.172f, 0.012f, -0.050f, 0.048f, 0.014f, 0.012f, 0.0f, 0.88f, 1.0f, em = 1.1f)
-            // Thumb tucked inside rim
-            g.addBox(s * 0.132f, 0.028f, -0.024f, 0.036f, 0.026f, 0.032f, 0.10f, 0.115f, 0.15f)
-            // Forearm / racing jacket sleeve angled back toward driver seat
-            g.addBox(s * 0.21f, -0.055f, -0.145f, 0.072f, 0.068f, 0.25f, 0.06f, 0.075f, 0.105f)
+            g.addBox(s * rx, 0.006f, -0.014f, 0.062f, 0.082f, 0.066f, 0.09f, 0.105f, 0.14f)
+            g.addBox(s * (rx + 0.004f), 0.012f, -0.050f, 0.048f, 0.014f, 0.012f, ar, ag, ab, em = 1.1f)
+            g.addBox(s * (rx - 0.036f), 0.028f, -0.024f, 0.036f, 0.026f, 0.032f, 0.10f, 0.115f, 0.15f)
+            g.addBox(s * (rx + 0.042f), -0.055f, -0.145f, 0.072f, 0.068f, 0.25f, 0.06f, 0.075f, 0.105f)
         }
         return g.build()
     }
 
-    /** Multi-part wheel with tire, concave metallic rim, 5 spokes, and glowing cyan center lock. */
-    fun buildWheelMesh(radius: Float = 0.35f, width: Float = 0.29f): GlMesh {
+    /** Multi-part wheel customized per car (wide F1 slicks, beefy SUV off-road tires, sport alloy rims). */
+    fun buildWheelMesh(radius: Float = 0.35f, width: Float = 0.29f, car: CarSpec = CarSpec.KAZE_GTX): GlMesh {
         val g = GeometryBatch(4096)
+        val effRadius = when (car.category) {
+            VehicleCategory.LUXURY_SUV -> radius * 1.24f
+            VehicleCategory.FORMULA -> radius * 0.98f
+            else -> radius
+        }
+        val effWidth = when (car.category) {
+            VehicleCategory.LUXURY_SUV -> width * 1.15f
+            VehicleCategory.FORMULA -> width * 1.38f
+            else -> width
+        }
         val segs = 20
-        val rimR = radius * 0.68f
-        val hw = width * 0.5f
+        val rimR = effRadius * if (car.category == VehicleCategory.LUXURY_SUV) 0.56f else 0.68f
+        val hw = effWidth * 0.5f
         for (i in 0 until segs) {
             val a0 = (2.0 * PI * i / segs).toFloat()
             val a1 = (2.0 * PI * (i + 1) / segs).toFloat()
-            val y0 = sin(a0) * radius; val z0 = cos(a0) * radius
-            val y1 = sin(a1) * radius; val z1 = cos(a1) * radius
+            val y0 = sin(a0) * effRadius; val z0 = cos(a0) * effRadius
+            val y1 = sin(a1) * effRadius; val z1 = cos(a1) * effRadius
             val iy0 = sin(a0) * rimR; val iz0 = cos(a0) * rimR
             val iy1 = sin(a1) * rimR; val iz1 = cos(a1) * rimR
-            // Outer tread & inner alloy barrel
             g.activeMaterial = MaterialId.CONCRETE
             g.addQuad(-hw, y0, z0, -hw, y1, z1, hw, y1, z1, hw, y0, z0, 0.028f, 0.030f, 0.036f)
             g.activeMaterial = MaterialId.METAL
             g.addQuad(hw * 0.90f, iy0, iz0, hw * 0.90f, iy1, iz1, -hw * 0.90f, iy1, iz1, -hw * 0.90f, iy0, iz0, 0.14f, 0.17f, 0.22f)
-            // Outer & inner sidewalls
             g.activeMaterial = MaterialId.CONCRETE
             g.addQuad(hw, y0, z0, hw, y1, z1, hw, iy1, iz1, hw, iy0, iz0, 0.035f, 0.038f, 0.044f)
             g.addQuad(-hw, iy0, iz0, -hw, iy1, iz1, -hw, y1, z1, -hw, y0, z0, 0.035f, 0.038f, 0.044f)
         }
-        // 5 metallic alloy spokes + recessed brake rotor/caliper hint + glowing cyan center lock
         g.activeMaterial = MaterialId.METAL
         for (i in 0 until 5) {
             val a = (2.0 * PI * i / 5.0).toFloat()
             val sy = sin(a) * rimR * 0.52f
             val sz = cos(a) * rimR * 0.52f
-            g.addBox(0f, sy, sz, width * 0.92f, 0.045f, 0.045f, 0.72f, 0.76f, 0.84f)
+            g.addBox(0f, sy, sz, effWidth * 0.92f, 0.045f, 0.045f, 0.72f, 0.76f, 0.84f)
         }
-        g.addBox(0f, 0f, 0f, width * 0.98f, rimR * 0.42f, rimR * 0.42f, 0.68f, 0.72f, 0.80f)
-        g.addBox(0f, rimR * 0.46f, -rimR * 0.25f, width * 0.55f, rimR * 0.30f, rimR * 0.24f, 0.92f, 0.16f, 0.24f, em = 0.45f)
-        g.addBox(0f, 0f, 0f, width * 1.03f, rimR * 0.22f, rimR * 0.22f, 0.0f, 0.94f, 1.0f, em = 1.45f)
+        g.addBox(0f, 0f, 0f, effWidth * 0.98f, rimR * 0.42f, rimR * 0.42f, 0.68f, 0.72f, 0.80f)
+        g.addBox(0f, rimR * 0.46f, -rimR * 0.25f, effWidth * 0.55f, rimR * 0.30f, rimR * 0.24f, 0.92f, 0.16f, 0.24f, em = 0.45f)
+        g.addBox(0f, 0f, 0f, effWidth * 1.03f, rimR * 0.22f, rimR * 0.22f, car.accentR, car.accentG, car.accentB, em = 1.45f)
+        return g.build()
+    }
+
+    /** Layered glowing cyan/blue/white exhaust flame cone pointing along -Z for Nitro boosts. */
+    fun buildNosFlameMesh(): GlMesh {
+        val g = GeometryBatch(512)
+        g.activeMaterial = MaterialId.EMISSIVE
+        val segs = 8
+        for (i in 0 until segs) {
+            val a0 = (2.0 * PI * i / segs).toFloat()
+            val a1 = (2.0 * PI * (i + 1) / segs).toFloat()
+            val x0 = cos(a0) * 0.11f; val y0 = sin(a0) * 0.09f
+            val x1 = cos(a1) * 0.11f; val y1 = sin(a1) * 0.09f
+            g.addQuad(x0, y0, 0f, x1, y1, 0f, x1 * 0.08f, y1 * 0.08f, -1.65f, x0 * 0.08f, y0 * 0.08f, -1.65f, 0.08f, 0.88f, 1.0f, em = 2.8f)
+            val ix0 = cos(a0) * 0.055f; val iy0 = sin(a0) * 0.048f
+            val ix1 = cos(a1) * 0.055f; val iy1 = sin(a1) * 0.048f
+            g.addQuad(ix0, iy0, 0f, ix1, iy1, 0f, ix1 * 0.06f, iy1 * 0.06f, -0.95f, ix0 * 0.06f, iy0 * 0.06f, -0.95f, 0.92f, 0.98f, 1.0f, em = 3.2f)
+        }
+        return g.build()
+    }
+
+    /** Glowing futuristic checkpoint & finish-line arch spanning the road. */
+    fun buildCheckpointGateMesh(): GlMesh {
+        val g = GeometryBatch(1024)
+        g.activeMaterial = MaterialId.METAL
+        g.addBox(-11.5f, 5.2f, 0f, 1.1f, 10.4f, 1.1f, 0.08f, 0.12f, 0.18f)
+        g.addBox(11.5f, 5.2f, 0f, 1.1f, 10.4f, 1.1f, 0.08f, 0.12f, 0.18f)
+        g.addBox(0f, 10.2f, 0f, 24.1f, 0.9f, 1.2f, 0.08f, 0.12f, 0.18f)
+        g.activeMaterial = MaterialId.EMISSIVE
+        g.addBox(-10.8f, 5.2f, 0f, 0.35f, 9.6f, 0.35f, 0.0f, 0.94f, 1.0f, em = 2.4f)
+        g.addBox(10.8f, 5.2f, 0f, 0.35f, 9.6f, 0.35f, 0.0f, 0.94f, 1.0f, em = 2.4f)
+        g.addBox(0f, 9.65f, 0f, 21.8f, 0.42f, 0.42f, 1.0f, 0.72f, 0.14f, em = 2.4f)
+        g.addBox(0f, 0.14f, 0f, 22.0f, 0.08f, 1.4f, 0.0f, 0.94f, 1.0f, em = 1.8f)
         return g.build()
     }
 
